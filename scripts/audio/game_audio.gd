@@ -195,6 +195,10 @@ func play_impact(material: String, at: Vector3, strength: float) -> void:
 	_play_world(cue, at, lerpf(-11.0, 1.0, clampf(strength, 0.0, 1.0)), randf_range(0.92, 1.08))
 
 
+func play_explosion(at: Vector3) -> void:
+	_play_world("impact_soft_heavy", at, 1.0, 0.64)
+
+
 func play_damage(at: Vector3, strength: float, lethal: bool, victim_local: bool, attacker_local: bool) -> void:
 	play_impact("flesh", at, maxf(strength, 0.35))
 	if victim_local:

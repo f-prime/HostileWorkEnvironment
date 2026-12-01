@@ -46,3 +46,20 @@ func burst(at: Vector3, color: Color, strength: float = 1.0) -> void:
 
 func counter(at: Vector3) -> void:
 	burst(at, Color("69aaa4"), 1.3)
+
+
+func explosion(at: Vector3) -> void:
+	var amber := Color("ffaf48")
+	burst(at, amber, 2.0)
+	var menu := get_tree().get_first_node_in_group("session_menu")
+	if get_child_count() >= MAX_PARTICLES or (menu and menu.get("reduced_flashes")):
+		return
+	var flash := OmniLight3D.new()
+	flash.light_color = amber
+	flash.light_energy = 2.0
+	flash.omni_range = 3.5
+	add_child(flash)
+	flash.global_position = at
+	var fade := flash.create_tween()
+	fade.tween_property(flash, "light_energy", 0.0, 0.12)
+	fade.tween_callback(flash.queue_free)

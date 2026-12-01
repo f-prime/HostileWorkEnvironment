@@ -12,6 +12,7 @@ const Effects = preload("res://remake/rumble_effects.gd")
 const PROTOCOL := 4
 const PORT := 7777
 const ROUND_SECONDS := 240.0
+const BLAST_RADIUS := 3.5
 const BOT_NAMES := ["Pat from Payroll", "The Intern", "Reply All", "Lunch Thief", "Middle Management", "HR Representative", "Last-Minute Larry"]
 
 var arena: RumbleArena
@@ -926,7 +927,9 @@ func _spawn_shot(serial: int, owner: int, kind: String, component_id: String, ch
 	add_child(shot)
 	if multiplayer.is_server():
 		var actor: RumbleActor = actors.get(owner)
-		var exclusions: Array[RID] = actor.collision_rids() if actor else []
+		var exclusions: Array[RID] = []
+		if actor:
+			exclusions = actor.collision_rids()
 		shot.arm(owner, exclusions)
 		shot.angular_velocity = Vector3(2.0, 1.0, -1.5) / maxf(1.0, sqrt(shot.mass))
 	projectiles[serial] = shot
@@ -955,20 +958,51 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 			shot.knockback *= 0.35
 		shot.record_hit(target.actor_id)
 		_damage(target, shot.owner_id, shot.damage, shot.impact_velocity.normalized() * shot.knockback, shot.kind, at)
-	if shot.charged >= 0.8 and not shot.has_meta("burst_spent") and str(Catalog.component(shot.kind, shot.component_id).special) == "rocket":
-		shot.set_meta("burst_spent", true)
+	var rocket := shot.charged >= 0.8 and str(Catalog.component(shot.kind, shot.component_id).special) == "rocket"
+	var detonates := not shot.burst_spent and (shot.charged == 1.0 or rocket)
+	if detonates:
+		shot.burst_spent = true
+		var origin := at + _normal * 0.12
 		for nearby: RumbleActor in actors.values():
-			var offset := nearby.position + Vector3.UP - at
-			if nearby != target and offset.length() < 3.5 and _line_clear(at + _normal * 0.12, nearby.position + Vector3.UP):
-				_damage(nearby, shot.owner_id, 28.0 * (1.0 - offset.length() / 3.5), offset.normalized() * 12.0, shot.kind)
-		_broadcast("combat_event", ["burst", shot.owner_id, 0, at, shot.kind])
+			if nearby == target or nearby.actor_id == shot.owner_id or nearby.health <= 0 or nearby.protected_until > _now():
+				continue
+			var push := _blast_push(origin, nearby.global_position + Vector3.UP)
+			if push.is_zero_approx():
+				continue
+			if rocket:
+				_damage(nearby, shot.owner_id, 28.0 * push.length(), push.normalized() * 12.0, shot.kind)
+			else:
+				nearby.apply_impulse(push * 110.0)
+		if shot.charged == 1.0:
+			for prop: RumblePickup in pickups.values():
+				if prop.available and not prop.freeze and prop.holder_id == 0:
+					_blast_body(origin, prop)
+			for piece: RumbleProjectile in projectiles.values():
+				if piece != shot and not piece.armed:
+					_blast_body(origin, piece)
+		_broadcast("combat_event", ["explosion" if shot.charged == 1.0 else "burst", shot.owner_id, 0, at, shot.kind])
 	var supply := _pickup_for(collider)
 	if supply and supply.available and projectiles.size() < 64:
 		var momentum := shot.mass * shot.impact_velocity.length()
 		var part := supply.break_candidate(momentum)
 		if not part.is_empty() and momentum > 45.0:
 			_break_piece(supply, part)
-	_broadcast("combat_event", ["impact", shot.owner_id, 0, at, shot.kind, shot.component_id])
+	if not detonates:
+		_broadcast("combat_event", ["impact", shot.owner_id, 0, at, shot.kind, shot.component_id])
+
+
+func _blast_body(origin: Vector3, body: RigidBody3D) -> void:
+	var push := _blast_push(origin, body.global_position)
+	if not push.is_zero_approx():
+		body.apply_central_impulse(push * minf(body.mass * 5.0, 90.0))
+
+
+func _blast_push(origin: Vector3, point: Vector3) -> Vector3:
+	var offset := point - origin
+	var distance := offset.length()
+	if distance >= BLAST_RADIUS or not _line_clear(origin, point):
+		return Vector3.ZERO
+	return (offset.normalized() + Vector3.UP * 0.25).normalized() * (1.0 - distance / BLAST_RADIUS)
 
 
 func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3, weapon: String, at: Vector3 = Vector3.INF) -> void:
@@ -1009,6 +1043,9 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 	if not component_id.is_empty():
 		material = str(Catalog.component(weapon, component_id).get("material", material))
 	match kind:
+		"explosion":
+			effects.explosion(at)
+			audio.play_explosion(at)
 		"burst":
 			effects.burst(at, Color("d8e9e2") if weapon == "extinguisher" else Color("fff6da"), 1.8)
 			audio.play_impact("soft", at, 0.95)

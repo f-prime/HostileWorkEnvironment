@@ -35,6 +35,7 @@ var armed: bool = true:
 		armed = value
 		set_meta("armed", value)
 var impact_velocity: Vector3 = Vector3.ZERO
+var burst_spent := false
 
 var _model: Node3D
 var _special: String = ""
