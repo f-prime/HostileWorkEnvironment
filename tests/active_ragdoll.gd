@@ -238,9 +238,23 @@ func run() -> void:
 				"wrist and sleeve stay aligned while turning with a chair")
 		check(replica._view.visible and gap < 0.02,
 			"right hand follows the held chair (charge=%s, gap=%.3f m, visible=%s)" % [charge, gap, replica._view.visible])
+	var remote := Actor.new()
+	root.add_child(remote)
+	var remote_camera_position := Vector3(30, 20, 10)
+	var remote_camera_rotation := Vector3(0.3, 0.2, 0.1)
+	remote._camera_position = remote_camera_position
+	remote.camera.global_position = remote_camera_position
+	remote.camera.rotation = remote_camera_rotation
+	remote._view.position = Vector3.ONE
+	remote._process(1.0 / 60.0)
+	check(remote._camera_position == remote_camera_position
+		and remote.camera.global_position.is_equal_approx(remote_camera_position)
+		and remote.camera.rotation.is_equal_approx(remote_camera_rotation)
+		and remote._view.position == Vector3.ONE, "remote actor skips unused first-person camera updates")
 	chair.queue_free()
 	platform.queue_free()
 	replica.queue_free()
+	remote.queue_free()
 	actor.queue_free()
 	await process_frame
 	print("ACTIVE_RAGDOLL failures=", failures)

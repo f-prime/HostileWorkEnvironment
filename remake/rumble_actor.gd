@@ -712,11 +712,8 @@ func _process(delta: float) -> void:
 		_update_settings()
 		_settings_clock = 0.35
 	_action_left = maxf(0.0, _action_left - delta)
-	_impact = move_toward(_impact, 0.0, delta * 3.5)
-	var speed := Vector2(velocity.x, velocity.z).length()
-	var gait_target := speed if health > 0.0 and motor_enabled else 0.0
-	_camera_gait_speed = lerpf(_camera_gait_speed, gait_target, 1.0 - exp(-delta * ActiveRagdoll.GAIT_RESPONSE))
-	var action := sin((1.0 - _action_left / _action_duration) * PI) if _action_left > 0.0 else 0.0
+	if is_local:
+		_impact = move_toward(_impact, 0.0, delta * 3.5)
 	# Metadata is authoritative when present; charge events also work before main wires it.
 	var charging := bool(get_meta("charging", false)) if has_meta("charging") else _action == "charge"
 	charging = charging and health > 0.0 and dead_until <= Time.get_ticks_msec() * 0.001
@@ -729,12 +726,7 @@ func _process(delta: float) -> void:
 	if _action in ["fire", "throw"] and _action_left > 0.0 and health > 0.0:
 		var t := 1.0 - _action_left / _action_duration
 		reach = smoothstep(0.0, 0.24, t) * (1.0 - smoothstep(0.24, 1.0, t))
-	var gesture := 0.35 if _reduced_motion else 1.0
 	var windup := _charge_pose * (1.0 - reach)
-	var offset := (Vector3(0.095, 0.095, 0.20) * windup + Vector3(-0.14, 0.045, -0.23) * reach) * gesture
-	var twist := Basis.from_euler((Vector3(0.28, -0.20, -0.16) * windup + Vector3(-0.12, 0.30, 0.12) * reach) * gesture)
-	var grip := _view_carry.position
-	_throw_arm.transform = Transform3D(twist, grip + offset - twist * grip)
 	var punch_extension := 0.0
 	if _action == "punch" and _action_left > 0.0 and health > 0.0:
 		var elapsed := PUNCH_DURATION - _action_left
@@ -749,62 +741,72 @@ func _process(delta: float) -> void:
 				var distance := 0.12 + i * 0.26
 				var punch_pose := extended.translated_local(Vector3.DOWN * distance)
 				pivot.global_transform = limb_pose.interpolate_with(punch_pose, punch_extension)
-	var shove := action if _action == "shove" else 0.0
-	var motion := 0.0 if _reduced_motion else 1.0
-	var head := _rig.bodies[2]
-	var eye := head.global_position + Vector3.UP * 0.05
-	if is_local and simulation_enabled:
-		if _eye_snap:
-			# A teleport must not leave the camera interpolating from the old spot.
-			eye = head.global_position + Vector3.UP * 0.05
-			_eye_snap = false
+	if is_local:
+		var speed := Vector2(velocity.x, velocity.z).length()
+		var gait_target := speed if health > 0.0 and motor_enabled else 0.0
+		_camera_gait_speed = lerpf(_camera_gait_speed, gait_target, 1.0 - exp(-delta * ActiveRagdoll.GAIT_RESPONSE))
+		var action := sin((1.0 - _action_left / _action_duration) * PI) if _action_left > 0.0 else 0.0
+		var gesture := 0.35 if _reduced_motion else 1.0
+		var offset := (Vector3(0.095, 0.095, 0.20) * windup + Vector3(-0.14, 0.045, -0.23) * reach) * gesture
+		var twist := Basis.from_euler((Vector3(0.28, -0.20, -0.16) * windup + Vector3(-0.12, 0.30, 0.12) * reach) * gesture)
+		var grip := _view_carry.position
+		_throw_arm.transform = Transform3D(twist, grip + offset - twist * grip)
+		var shove := action if _action == "shove" else 0.0
+		var motion := 0.0 if _reduced_motion else 1.0
+		var head := _rig.bodies[2]
+		var eye := head.global_position + Vector3.UP * 0.05
+		if simulation_enabled:
+			if _eye_snap:
+				# A teleport must not leave the camera interpolating from the old spot.
+				eye = head.global_position + Vector3.UP * 0.05
+				_eye_snap = false
+			else:
+				eye = head.get_global_transform_interpolated().origin + Vector3.UP * 0.05
+				var follow := 32.0 if _rig.in_jump else 16.0
+				eye.y = lerpf(_camera_position.y, eye.y, 1.0 - exp(-delta * follow))
 		else:
-			eye = head.get_global_transform_interpolated().origin + Vector3.UP * 0.05
-			var follow := 32.0 if _rig.in_jump else 16.0
-			eye.y = lerpf(_camera_position.y, eye.y, 1.0 - exp(-delta * follow))
-	if is_local and not simulation_enabled:
-		var blend := 1.0 - exp(-24.0 * delta)
-		if _can_predict_view():
-			_view_error = _view_error.lerp(Vector3.ZERO, blend)
-			_view_lead = _view_position + _view_error - _rig.bodies[0].global_position
-			_view_lead.y = 0.0
-		else:
-			_view_lead = _view_lead.lerp(Vector3.ZERO, blend)
-		eye += _view_lead
-	_camera_position = _guard_eye(eye)
-	camera.global_position = _camera_position
-	# Move the local replica with the final rendered eye, not last tick's pelvis.
-	var held := _rig.held_pickup
-	if is_local and is_instance_valid(held) and held.holder_id == actor_id:
-		if not simulation_enabled:
-			held.local_grip = true
-			var anchor := _camera_position - Vector3.UP * 0.33
-			var pose := held.shield_pose(global_position, aim_yaw) if bool(get_meta("shielding", false)) else held.grip_pose(anchor, aim_yaw, aim_pitch, _charge_pose)
-			held.drive_clear_hold(pose, anchor)
-		held.pose_clear_art(Basis.from_euler(Vector3(aim_pitch, aim_yaw, 0.0), EULER_ORDER_YXZ) * offset)
-	# Feedback never modifies authoritative aim, and settles to the exact aim pose.
-	camera.rotation = Vector3(aim_pitch + _launcher_kick * motion, aim_yaw, sin(_impact * 15.0) * _impact * 0.025 * motion)
-	_launcher_kick = move_toward(_launcher_kick, 0.0, delta * 0.45)
-	camera.fov = lerpf(camera.fov, clampf(_base_fov + maxf(_camera_gait_speed - WALK_SPEED, 0.0) * 1.1 * motion, 60.0, 120.0), 1.0 - exp(-delta * 8.0))
-	_view.position = Vector3(0.0, 0.0, _impact * 0.045) * motion
-	_view.rotation = Vector3.ZERO
-	# Keep readable held poses with reduced motion, without shake or camera aim changes.
-	_view.position += Vector3(-0.075, 0.015, -0.15) * shove * gesture
-	_view.rotation += Vector3(-0.06, 0.0, -0.08) * shove * gesture
-	var size := get_viewport().get_visible_rect().size
-	var aspect := size.x / maxf(size.y, 1.0)
-	# The compact HUD occupies the bottom corners; lift the silhouette above it.
-	var compact := clampf((1.65 - aspect) / 0.32, 0.0, 1.0)
-	_view.position.y += 0.22 * compact
-	_view.rotation.x += 0.18 * compact
-	# Gestures pivot at the grip, not at the camera where yaw sweeps the prop offscreen.
-	_view.position += _view_carry.position - _view.basis * _view_carry.position
-	# Move the whole grip in depth: uniform scaling about the camera cannot change framing.
-	var distance_factor := maxf(0.95, tan(deg_to_rad(39.0)) / tan(deg_to_rad(camera.fov * 0.5)))
-	distance_factor *= maxf(1.0, 1.25 / maxf(aspect, 0.1))
-	_view.position.z -= 0.84 * (distance_factor - 1.0)
-	if _view.visible:
-		_guard_view_arms(punch_extension, held)
+			var blend := 1.0 - exp(-24.0 * delta)
+			if _can_predict_view():
+				_view_error = _view_error.lerp(Vector3.ZERO, blend)
+				_view_lead = _view_position + _view_error - _rig.bodies[0].global_position
+				_view_lead.y = 0.0
+			else:
+				_view_lead = _view_lead.lerp(Vector3.ZERO, blend)
+			eye += _view_lead
+		_camera_position = _guard_eye(eye)
+		camera.global_position = _camera_position
+		# Move the local replica with the final rendered eye, not last tick's pelvis.
+		var held := _rig.held_pickup
+		if is_instance_valid(held) and held.holder_id == actor_id:
+			if not simulation_enabled:
+				held.local_grip = true
+				var anchor := _camera_position - Vector3.UP * 0.33
+				var pose := held.shield_pose(global_position, aim_yaw) if bool(get_meta("shielding", false)) else held.grip_pose(anchor, aim_yaw, aim_pitch, _charge_pose)
+				held.drive_clear_hold(pose, anchor)
+			held.pose_clear_art(Basis.from_euler(Vector3(aim_pitch, aim_yaw, 0.0), EULER_ORDER_YXZ) * offset)
+		# Feedback never modifies authoritative aim, and settles to the exact aim pose.
+		camera.rotation = Vector3(aim_pitch + _launcher_kick * motion, aim_yaw, sin(_impact * 15.0) * _impact * 0.025 * motion)
+		_launcher_kick = move_toward(_launcher_kick, 0.0, delta * 0.45)
+		camera.fov = lerpf(camera.fov, clampf(_base_fov + maxf(_camera_gait_speed - WALK_SPEED, 0.0) * 1.1 * motion, 60.0, 120.0), 1.0 - exp(-delta * 8.0))
+		_view.position = Vector3(0.0, 0.0, _impact * 0.045) * motion
+		_view.rotation = Vector3.ZERO
+		# Keep readable held poses with reduced motion, without shake or camera aim changes.
+		_view.position += Vector3(-0.075, 0.015, -0.15) * shove * gesture
+		_view.rotation += Vector3(-0.06, 0.0, -0.08) * shove * gesture
+		var size := get_viewport().get_visible_rect().size
+		var aspect := size.x / maxf(size.y, 1.0)
+		# The compact HUD occupies the bottom corners; lift the silhouette above it.
+		var compact := clampf((1.65 - aspect) / 0.32, 0.0, 1.0)
+		_view.position.y += 0.22 * compact
+		_view.rotation.x += 0.18 * compact
+		# Gestures pivot at the grip, not at the camera where yaw sweeps the prop offscreen.
+		_view.position += _view_carry.position - _view.basis * _view_carry.position
+		# Move the whole grip in depth: uniform scaling about the camera cannot change framing.
+		var distance_factor := maxf(0.95, tan(deg_to_rad(39.0)) / tan(deg_to_rad(camera.fov * 0.5)))
+		distance_factor *= maxf(1.0, 1.25 / maxf(aspect, 0.1))
+		_view.position.z -= 0.84 * (distance_factor - 1.0)
+		if _view.visible:
+			_guard_view_arms(punch_extension, held)
 
 
 func _guard_view_arms(punch_extension: float, held: RumblePickup) -> void:

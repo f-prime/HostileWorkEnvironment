@@ -59,6 +59,8 @@ var pickup_spawns: Array[Dictionary] = []
 var navigation_ready: bool = false
 var _graph: AStar3D = AStar3D.new()
 var _grid: Dictionary[Vector3i, int] = {}
+var _nav_buckets: Dictionary[Vector2i, Array] = {}
+var _nav_buckets_built := false
 var _stairs: Array[PackedInt64Array] = []
 var _materials: Dictionary[Color, StandardMaterial3D] = {}
 var _batches: Dictionary[Color, Array] = {}
@@ -69,11 +71,16 @@ var _office_fire: MultiMeshInstance3D
 var _fire_material: ShaderMaterial
 var _capsule: CapsuleShape3D = CapsuleShape3D.new()
 var _excluded: Array[RID] = []
+var _query_excluded: Array[RID] = []
+var _excluded_frame: int = -100000
+var _clear_query: PhysicsShapeQueryParameters3D
+var _ray_query: PhysicsRayQueryParameters3D
 var _contact_shadows: Array[Transform3D] = []
 var _tile_overlays: Array[AABB] = []
 var _furnishing_bounds: Array[AABB] = []
 var _navigation_bounds: Array[AABB] = []
 var _map_boxes: Array[Dictionary] = []
+var _minimap_cache: Dictionary = {}
 var _tracked_pickups: Dictionary[int, WeakRef] = {}
 var roof_door_sites: Array[Dictionary] = []
 var key_sites: PackedVector3Array = []
@@ -1694,7 +1701,14 @@ func set_office_fire(active: bool, reduce_animation := false) -> void:
 
 
 func _supported(at: Vector3) -> bool:
-	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.12, at - Vector3.UP * 0.15, 1, _excluded)
+	var query: PhysicsRayQueryParameters3D = _ray_query
+	if query == null:
+		query = PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, 1, _query_excluded)
+		_ray_query = query
+	query.from = at + Vector3.UP * 0.12
+	query.to = at - Vector3.UP * 0.15
+	query.collision_mask = 1
+	query.exclude = _query_excluded
 	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
 	return not hit.is_empty() and absf((hit["position"] as Vector3).y - at.y) < 0.08
 
@@ -1711,6 +1725,8 @@ func track_pickup(prop: RumblePickup) -> void:
 
 
 func minimap_obstacles(floor_y: float) -> Array[Dictionary]:
+	if _minimap_cache.has(floor_y):
+		return _minimap_cache[floor_y]
 	var obstacles: Array[Dictionary] = []
 	for box: Dictionary in _map_boxes:
 		var center: Vector3 = box.position
@@ -1726,6 +1742,7 @@ func minimap_obstacles(floor_y: float) -> Array[Dictionary]:
 			continue
 		var world_bounds := Transform3D(Basis(Vector3.UP, float(spawn.yaw)), spawn.position) * bounds
 		obstacles.append({"position": world_bounds.get_center(), "size": world_bounds.size})
+	_minimap_cache[floor_y] = obstacles
 	return obstacles
 
 
@@ -1743,12 +1760,15 @@ func _clear(a: Vector3, b: Vector3) -> bool:
 			if prop.global_position.distance_to(pickup_spawns[id]["position"]) > 0.08 or not prop.global_basis.is_equal_approx(Basis(Vector3.UP, pickup_spawns[id]["yaw"])):
 				continue
 		return false
-	var query: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
-	query.shape = _capsule
+	var query: PhysicsShapeQueryParameters3D = _clear_query
+	if query == null:
+		query = PhysicsShapeQueryParameters3D.new()
+		query.shape = _capsule
+		_clear_query = query
 	query.collision_mask = 1
-	query.exclude = _excluded
+	query.exclude = _query_excluded
 	# Small ground tolerance clears the capsule's rounded sole on the .45 slope.
-	query.transform.origin = a + Vector3.UP * (ACTOR_HEIGHT * 0.5 + 0.06)
+	query.transform = Transform3D(Basis.IDENTITY, a + Vector3.UP * (ACTOR_HEIGHT * 0.5 + 0.06))
 	query.motion = b - a
 	query.margin = 0.002
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
@@ -1763,19 +1783,41 @@ func _clear(a: Vector3, b: Vector3) -> bool:
 	return true
 
 
+func _refresh_exclusions(force := false) -> void:
+	var frame: int = Engine.get_physics_frames()
+	if not force and frame - _excluded_frame < 30:
+		return
+	_excluded_frame = frame
+	_excluded.clear()
+	_query_excluded.clear()
+	_collect_external_bodies(get_tree().root)
+
+
+func _collect_external_bodies(node: Node) -> void:
+	for child in node.get_children():
+		if child == self:
+			continue
+		var body := child as CollisionObject3D
+		if body:
+			var rid := body.get_rid()
+			_excluded.append(rid)
+			if (body.collision_layer & 1) != 0:
+				_query_excluded.append(rid)
+			continue
+		_collect_external_bodies(child)
+
+
 func _build_navigation() -> void:
 	navigation_ready = false
 	_graph.clear()
 	_grid.clear()
+	_nav_buckets.clear()
+	_nav_buckets_built = false
 	_stairs.clear()
-	_excluded.clear()
-	# Main may already have spawned actors/loose props. Only fixed arena geometry
-	# belongs in this graph, even if external bodies also use collision layer 1.
-	for node: Node in get_tree().root.find_children("*", "CollisionObject3D", true, false):
-		if not is_ancestor_of(node):
-			_excluded.append((node as CollisionObject3D).get_rid())
+	_refresh_exclusions(true)
 	if map_id.begins_with("custom_"):
 		_build_custom_navigation()
+		_build_nav_buckets()
 		return
 	var annex := map_id == "annex"
 	var structure: Array = []
@@ -1802,10 +1844,12 @@ func _build_navigation() -> void:
 				if _clear(_graph.get_point_position(a), _graph.get_point_position(b)):
 					_graph.connect_points(a, b)
 	if map_id == "junkyard":
+		_build_nav_buckets()
 		navigation_ready = true
 		return
 	if annex:
 		_connect_annex_stairs(annex_stairs(structure))
+		_build_nav_buckets()
 		navigation_ready = true
 		return
 	for x in [-11, 11]:
@@ -1823,7 +1867,19 @@ func _build_navigation() -> void:
 				_graph.connect_points(chain[i], chain[i + 1])
 		_stairs.append(chain)
 	_build_grounds_navigation()
+	_build_nav_buckets()
 	navigation_ready = true
+
+
+func _build_nav_buckets() -> void:
+	_nav_buckets.clear()
+	for id in _graph.get_point_ids():
+		var p: Vector3 = _graph.get_point_position(id)
+		var key := Vector2i(floori(p.x / 2.0), floori(p.z / 2.0))
+		var bucket: Array = _nav_buckets.get(key, [])
+		bucket.append(id)
+		_nav_buckets[key] = bucket
+	_nav_buckets_built = true
 
 
 func _build_custom_navigation() -> void:
@@ -1961,37 +2017,49 @@ func _build_grounds_navigation() -> void:
 
 
 func _nearest(at: Vector3) -> int:
-	var best: int = -1
-	var distance: float = INF
-	for id in _graph.get_point_ids():
-		if _graph.is_point_disabled(id):
-			continue
-		var p: Vector3 = _graph.get_point_position(id)
-		# A point directly overhead is never a valid substitute for this floor.
-		if absf(p.y - at.y) > 0.65:
-			continue
-		var d: float = p.distance_squared_to(at)
-		if d < distance and d < 16.0 and _clear(at, p):
-			distance = d
-			best = id
-	return best
+	if not _nav_buckets_built:
+		_build_nav_buckets()
+	var candidates: Array[Vector2] = []
+	var low := Vector2i(floori((at.x - 4.1) / 2.0), floori((at.z - 4.1) / 2.0))
+	var high := Vector2i(floori((at.x + 4.1) / 2.0), floori((at.z + 4.1) / 2.0))
+	for cx in range(low.x, high.x + 1):
+		for cz in range(low.y, high.y + 1):
+			for id: int in _nav_buckets.get(Vector2i(cx, cz), []):
+				if _graph.is_point_disabled(id):
+					continue
+				var p: Vector3 = _graph.get_point_position(id)
+				# A point directly overhead is never a valid substitute for this floor.
+				if absf(p.y - at.y) > 0.65:
+					continue
+				var d: float = p.distance_squared_to(at)
+				if d < 16.0:
+					candidates.append(Vector2(d, float(id)))
+	candidates.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return a.x < b.x if a.x != b.x else a.y < b.y)
+	for candidate in candidates:
+		var id: int = int(candidate.y)
+		if _clear(at, _graph.get_point_position(id)):
+			return id
+	return -1
 
 
 func get_route(from: Vector3, to: Vector3) -> PackedVector3Array:
 	if not navigation_ready:
 		return PackedVector3Array()
-	# Refresh query exclusions, not graph topology: drops and ragdoll limbs can
-	# be created after navigation was built and must never become architecture.
-	_excluded.clear()
-	for node: Node in get_tree().root.find_children("*", "CollisionObject3D", true, false):
-		if not is_ancestor_of(node):
-			_excluded.append((node as CollisionObject3D).get_rid())
+	_refresh_exclusions()
 	# Physical feet follow the pelvis spring, not an exact support plane. Project
 	# only nearby architecture so a stair hole cannot snap to the floor below.
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	for endpoint in range(2):
 		var feet: Vector3 = from if endpoint == 0 else to
-		var query := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * 0.3, feet + Vector3.DOWN * 0.4, 1, _excluded)
+		var query: PhysicsRayQueryParameters3D = _ray_query
+		if query == null:
+			query = PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, 1, _query_excluded)
+			_ray_query = query
+		query.from = feet + Vector3.UP * 0.3
+		query.to = feet + Vector3.DOWN * 0.4
+		query.collision_mask = 1
+		query.exclude = _query_excluded
 		var hit: Dictionary = space.intersect_ray(query)
 		if not hit.is_empty() and (hit.normal as Vector3).y > 0.7:
 			if endpoint == 0:
@@ -2014,11 +2082,14 @@ func get_route(from: Vector3, to: Vector3) -> PackedVector3Array:
 			# An exit directly beneath elevated feet produces zero motor input.
 			if drop >= 1.0 and Vector2(p.x - from.x, p.z - from.z).length() < 0.7:
 				continue
-			var query := PhysicsShapeQueryParameters3D.new()
-			query.shape = _capsule
+			var query: PhysicsShapeQueryParameters3D = _clear_query
+			if query == null:
+				query = PhysicsShapeQueryParameters3D.new()
+				query.shape = _capsule
+				_clear_query = query
 			query.collision_mask = 1
-			query.exclude = _excluded
-			query.transform.origin = Vector3(from.x, maxf(from.y, p.y), from.z) + Vector3.UP * (ACTOR_HEIGHT * 0.5 + 0.06)
+			query.exclude = _query_excluded
+			query.transform = Transform3D(Basis.IDENTITY, Vector3(from.x, maxf(from.y, p.y), from.z) + Vector3.UP * (ACTOR_HEIGHT * 0.5 + 0.06))
 			query.motion = Vector3(p.x - from.x, 0, p.z - from.z)
 			if space.intersect_shape(query, 1).is_empty() and space.cast_motion(query)[0] >= 0.999:
 				start = id
@@ -2191,7 +2262,7 @@ func validate_furnishings() -> bool:
 		# Inset the envelope slightly so touching floors/support tops are legal.
 		query.transform.basis = query.transform.basis.scaled(Vector3.ONE * 0.98)
 		query.collision_mask = 1
-		query.exclude = _excluded
+		query.exclude = _query_excluded
 		shape_node.free()
 		if not space.intersect_shape(query, 1).is_empty():
 			push_error("Furniture %d %s intersects installed geometry at %s" % [i, kind, entry["position"]])
@@ -2242,7 +2313,7 @@ func validate_furnishings() -> bool:
 					blocked = true
 					break
 			if not blocked:
-				var ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(eye, nearest, 1, _excluded)
+				var ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(eye, nearest, 1, _query_excluded)
 				if space.intersect_ray(ray).is_empty():
 					accessible = true
 					break

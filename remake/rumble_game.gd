@@ -168,6 +168,7 @@ var local_charge := -1.0
 var local_radar_pings: Array[Vector3] = []
 var local_radar_until := 0.0
 var local_throw_ready := 0.0
+var minimap_clock := 0.0
 var hovered: RumblePickup
 var hovered_book := ""
 var next_event := 42.0
@@ -3415,19 +3416,23 @@ func _update_local_ui(delta: float) -> void:
 	ui.update_killstreaks(available_tiers, active_tiers, next_tier)
 	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,
 		"health": actor.health, "poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": actor.weapon_kind.replace("_", " ") if not actor.weapon_kind.is_empty() else "Bare hands", "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining})
-	var map_pings: Array[Vector3] = []
-	if _now() < local_radar_until:
-		map_pings = local_radar_pings
-	else:
-		local_radar_pings.clear()
-	ui.update_minimap(arena, actor.position, actor.aim_yaw, map_pings)
+	minimap_clock += delta
+	if minimap_clock >= 1.0 / 30.0:
+		minimap_clock = 0.0
+		var map_pings: Array[Vector3] = []
+		if _now() < local_radar_until:
+			map_pings = local_radar_pings
+		else:
+			local_radar_pings.clear()
+		ui.update_minimap(arena, actor.position, actor.aim_yaw, map_pings)
 	if food_prompt or ride_prompt or not roof_action.is_empty() or grapple_prompt:
 		ui.place_prompt(get_viewport().get_visible_rect().size * Vector2(0.5, 0.80 if roof_action == "exit" else 0.6))
 	elif hovered_piece or hovered:
 		var target := hovered_piece.global_position if hovered_piece else hovered.interaction_point()
 		if not actor.camera.is_position_behind(target):
 			ui.place_prompt(actor.camera.unproject_position(target))
-	ui.set_scoreboard(standings(), Input.is_action_pressed("scoreboard") and not menu.is_open)
+	var board_visible := Input.is_action_pressed("scoreboard") and not menu.is_open
+	ui.set_scoreboard(standings() if board_visible else [], board_visible)
 	var speed := Vector2(actor.velocity.x, actor.velocity.z).length()
 	if not actor.riding and speed > 1.0 and actor.is_on_floor() and actor.health > 0.0:
 		footsteps += delta * speed
