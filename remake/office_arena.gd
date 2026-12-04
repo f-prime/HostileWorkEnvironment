@@ -1588,7 +1588,7 @@ func _build_lighting() -> void:
 	add_child(sun)
 	if map_id == "junkyard":
 		sun.light_color = Color("ffddab")
-		sun.light_energy = 1.35
+		sun.light_energy = 0.85
 		sun.shadow_enabled = true
 		environment.ambient_light_energy = 0.75
 		return

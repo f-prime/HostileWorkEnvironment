@@ -4,7 +4,7 @@ const Finish = preload("res://remake/grounds_finishes.gd")
 const BASE := Vector3(6,0,1)
 const ENTRY := BASE + Vector3(-2.4,0,0)
 const DISPATCH := Vector3(-16,0.9,-10)
-const HOMES := [Vector3(6,0.8,-5),Vector3(13,0.8,1),Vector3(6,0.8,9),Vector3(-1,0.8,1),Vector3(1,0.55,-4),Vector3(12,0.55,6)]
+const MAGNET_HOLDER := -2147483648 # Distinct from both player and bot IDs.
 const PAINT := Color("dd9c31")
 const IRON := Color("454846")
 var game
@@ -22,7 +22,6 @@ var turret := Node3D.new()
 var boom: MeshInstance3D
 var cable: MeshInstance3D
 var magnet: MeshInstance3D
-var loads: Array[RigidBody3D] = []
 var arm_body := AnimatableBody3D.new()
 var head_body := AnimatableBody3D.new()
 var hit_until := {}
@@ -98,29 +97,6 @@ func _ready() -> void:
 	_mesh(key,Vector3.ZERO,Vector3(0.22,0.34,0.15),Color.DARK_ORANGE)
 	_mesh(key,Vector3(0,-0.26,0),Vector3(0.08,0.32,0.07),Color.GOLD)
 	_mesh(key,Vector3(0.07,-0.36,0),Vector3(0.19,0.07,0.07),Color.GOLD)
-	for i in HOMES.size():
-		var body := RigidBody3D.new()
-		body.mass = 150
-		body.freeze = true
-		body.continuous_cd = true
-		add_child(body)
-		loads.append(body)
-		if i >= 4:
-			_shape(body,Vector3.ZERO,Vector3(1.4,1,2.5))
-			for j in 4:
-				var at := Vector3((j%2-0.5)*0.72,(j/2-0.5)*0.45,0)
-				_mesh(body,at,Vector3(0.28,0.42,2.6),IRON)
-				for sign_y: float in [-1,1]:
-					_mesh(body,at+Vector3.UP*sign_y*0.19,Vector3(0.67,0.09,2.6),Finish.ZINC)
-			continue
-		_shape(body,Vector3.ZERO,Vector3(1.8,1.15,3.8))
-		var paint: Color = [Finish.ENAMEL, Finish.ZINC, Finish.GLASS, Color("687457")][i]
-		_mesh(body,Vector3(0,-0.08,0),Vector3(1.85,0.68,3.9),paint)
-		_mesh(body,Vector3(0,0.42,0.18),Vector3(1.58,0.48,1.85),Finish.GLASS)
-		_mesh(body,Vector3(0,0.69,0.18),Vector3(1.65,0.08,1.9),paint)
-		for x: float in [-0.84,0.84]:
-			for z: float in [-1.25,1.25]:
-				_mesh(body,Vector3(x,-0.32,z),Vector3(0.62,0.27,0.62),Finish.FELT,true).rotation.z = PI/2
 	reset()
 
 func reset() -> void:
@@ -134,12 +110,7 @@ func reset() -> void:
 	reach = 6
 	load_id = -1
 	hit_until.clear()
-	for i in loads.size():
-		loads[i].freeze = true
-		loads[i].transform = Transform3D(Basis.IDENTITY,HOMES[i])
-		loads[i].linear_velocity = Vector3.ZERO
-		loads[i].angular_velocity = Vector3.ZERO
-		loads[i].set_meta("thrown_by",0)
+	velocity = Vector3.ZERO
 	visuals()
 
 func visuals() -> void:
@@ -204,25 +175,30 @@ func exit_seat() -> void:
 	pilot = 0
 
 func release() -> void:
-	var body := loads[load_id]
-	body.freeze = false
-	body.sleeping = false
-	body.linear_velocity = velocity.limit_length(18)
-	body.set_meta("thrown_by",pilot)
+	var body: RumblePickup = game.pickups.get(load_id)
 	load_id = -1
+	if body and body.holder_id == MAGNET_HOLDER:
+		body.end_hold()
+		if not body.wind_hit.is_connected(game._wind_object_hit):
+			body.wind_hit.connect(game._wind_object_hit)
+		body.blow_loose(pilot,velocity.normalized(),minf(18,velocity.length()),"magnet")
 
 func toggle() -> void:
 	if load_id >= 0:
 		release()
 	else:
 		var best := 3.05
-		for i in loads.size():
-			var distance := magnet.global_position.distance_to(loads[i].position)
+		for prop: RumblePickup in game.pickups.values():
+			if not prop.kind.begins_with("yard_") or not prop.available or prop.holder_id != 0:
+				continue
+			var distance := magnet.global_position.distance_to(prop.to_global(prop.center_of_mass))
 			if distance < best:
 				best = distance
-				load_id = i
+				load_id = prop.pickup_id
 		if load_id >= 0:
-			loads[load_id].freeze = true
+			var prop: RumblePickup = game.pickups[load_id]
+			game._settle_supported_props(prop)
+			prop.begin_hold(MAGNET_HOLDER,[])
 	visuals()
 
 func strike(amount: float) -> void:
@@ -235,6 +211,10 @@ func strike(amount: float) -> void:
 	visuals()
 
 func step(delta: float) -> void:
+	if load_id >= 0:
+		var held: RumblePickup = game.pickups.get(load_id)
+		if not held or not held.available or held.holder_id != MAGNET_HOLDER:
+			load_id = -1
 	if not key_live and game.active_round_play >= minf(42,game.match_duration*0.5):
 		key_live = true
 		game._broadcast("announce",["DORIS: Crane key's in dispatch. Come get it!","info"])
@@ -261,18 +241,14 @@ func step(delta: float) -> void:
 			velocity = (magnet.global_position-before)/delta
 			seat(actor)
 			if load_id >= 0:
-				loads[load_id].transform = Transform3D(Basis(Vector3.UP,yaw),magnet.global_position-Vector3.UP)
+				var prop: RumblePickup = game.pickups[load_id]
+				var center := magnet.global_position-Vector3.UP
+				var basis := Basis(Vector3.UP,yaw)
+				prop.drive_hold(Transform3D(basis,center-basis*prop.center_of_mass))
 			if velocity.length()>1:
 				hit_near(magnet.global_position,velocity,pilot,1.65)
 				if load_id >= 0:
-					hit_near(loads[load_id].position,velocity,pilot,2.4)
-	for i in loads.size():
-		var body := loads[i]
-		if not body.freeze and body.linear_velocity.length()>2.5:
-			hit_near(body.position,body.linear_velocity,int(body.get_meta("thrown_by",0)),2.2)
-		if game.roof.outside(body.position):
-			body.freeze = true
-			body.transform = Transform3D(Basis.IDENTITY,HOMES[i])
+					hit_near(magnet.global_position-Vector3.UP,velocity,pilot,2.4)
 	visuals()
 
 func hit_near(center: Vector3, v: Vector3, owner_id: int, radius: float) -> void:
@@ -284,11 +260,8 @@ func hit_near(center: Vector3, v: Vector3, owner_id: int, radius: float) -> void
 			game._damage(actor,owner_id,clampf(v.length()*5,16,75),v,"magnet")
 
 func capture() -> Dictionary:
-	var poses := []
-	for body in loads:
-		poses.append(body.transform)
 	return {"pilot":pilot,"carrier":carrier,"key":key.position,"live":key_live,"open":unlocked,
-		"hp":hp,"yaw":yaw,"reach":reach,"load":load_id,"poses":poses}
+		"hp":hp,"yaw":yaw,"reach":reach,"load":load_id}
 
 func apply(data: Dictionary) -> void:
 	pilot = data.pilot
@@ -300,6 +273,4 @@ func apply(data: Dictionary) -> void:
 	yaw = data.yaw
 	reach = data.reach
 	load_id = data.load
-	for i in loads.size():
-		loads[i].transform = data.poses[i]
 	visuals()

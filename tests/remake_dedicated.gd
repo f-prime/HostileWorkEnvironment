@@ -13,7 +13,7 @@ var custom_map_path := ""
 
 
 func physics_checks(authoritative: bool) -> void:
-	check(game.PROTOCOL == 32, "Protocol 32: Junk Yard, crane, and custom map catalogs")
+	check(game.PROTOCOL == 33, "Protocol 33: shared salvage pickup IDs and custom map catalogs")
 	var state: Dictionary = game._snapshot()
 	check(state.frame is int and state.supplies.size() == game.arena.pickup_spawns.size() and state.planes.is_empty(), "frame, supplies, and empty plane state")
 	for data: Dictionary in state.actors:

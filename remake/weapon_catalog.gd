@@ -8,7 +8,8 @@ const KINDS := ["chair", "keyboard", "monitor", "cushion", "extinguisher", "copi
 	"water_cooler", "coffee_machine", "microwave", "fridge", "sink", "dispenser", "phone", "server_rack",
 	"shrub", "fence_board", "garden_rock", "helicopter_key", "cuck_chair", "helicopter_wreck", "rpg", "chainsaw", "felled_tree", "leaf_blower",
 	"bookcase", "cubicle_panel", "cubicle_return", "accounts_panel", "stall_partition", "stall_door", "reception_counter", "cafe_counter", "washstand", "mirror",
-	"poster", "chart", "locker", "bench", "strip_light", "outlet", "ceiling_light", "apple", "sandwich", "rotten_banana", "smoke_grenade", "explosive_grenade"]
+	"poster", "chart", "locker", "bench", "strip_light", "outlet", "ceiling_light", "apple", "sandwich", "rotten_banana", "smoke_grenade", "explosive_grenade",
+	"yard_tire", "yard_wheel", "yard_car", "yard_wagon", "yard_beams", "yard_heap"]
 const DESK_GRENADES := ["smoke_grenade", "explosive_grenade"]
 const DESK_GRENADE_FUSE := 0.9
 const MOUNTED := ["mirror", "poster", "chart", "strip_light", "outlet", "ceiling_light"]
@@ -172,6 +173,7 @@ static func _physics_component(kind: String, id: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	# Compact solid pieces can share one hull; never bridge furniture support gaps.
 	var compact := id.begins_with("key_row_") or (kind == "phone" and id in ["keypad", "handset"])
+	compact = compact or kind in ["yard_heap","yard_beams","yard_car","yard_wagon"]
 	compact = compact or id in ["seat", "back", "scanner_lid", "stand", "door", "gauge", "handle"] and kind != "whiteboard"
 	compact = compact or id.begins_with("door_") or id.begins_with("drawer_") or id.begins_with("paper_drawer_")
 	if compact:
@@ -332,6 +334,8 @@ static func hold_pose(kind: String, ids: PackedStringArray, anchor: Vector3, yaw
 	# Wide items turn end-on so they do not span the view; tall items lean their
 	# top away from the eye line instead of growing into it.
 	var turn := PI - 0.3
+	if kind == "yard_heap":
+		turn = PI # Keep the bulky near corner beside the hand, clear of the reticle.
 	if bounds.size.x > bounds.size.z * 1.2:
 		turn = PI / 2.0
 	var lean := clampf((bounds.size.y - 1.1) * 0.55, 0.0, 0.6)
@@ -437,6 +441,45 @@ static func _build_recipe(kind: String) -> Dictionary:
 	var material := "plastic"
 	var parts: Array = []
 	match kind:
+		"yard_tire", "yard_wheel":
+			title = "Spare Tire" if kind == "yard_tire" else "Trailer Wheel"
+			var upright := kind == "yard_wheel"
+			var pos := Vector3.UP * (0.53 if upright else 0.14)
+			var angle := Vector3.RIGHT * (PI/2 if upright else 0.0)
+			var geometry := [_torus("Tread", pos, Vector3(1.06,0.28,1.06), DARK, angle)]
+			if upright:
+				geometry.append(_c("Hub",pos,0.38,0.18,STEEL,-1,angle))
+			return _finish(title,DARK,"rubber",[_part("wheel",title,"rubber",8,geometry)])
+		"yard_car", "yard_wagon":
+			title = "Stripped Sedan" if kind == "yard_car" else "Crushed Wagon"
+			paint = Color("9e5041") if kind == "yard_car" else Color("65827b")
+			var geometry := [
+				_b("Chassis",Vector3.UP*0.44,Vector3(1.85,0.66,3.9),paint),
+				_b("Cab",Vector3(0,0.91,0.18),Vector3(1.56,0.42,2),GLASS),
+				_b("Roof",Vector3(0,1.13,0.18),Vector3(1.62,0.09,2.08),paint),
+				_b("Grille",Vector3(0,0.43,1.96),Vector3(1.4,0.19,0.06),DARK)]
+			for x: float in [-0.85,0.85]:
+				for z: float in [-1.25,1.25]:
+					geometry.append(_c("Wheel",Vector3(x,0.32,z),0.32,0.26,DARK,-1,Vector3.BACK*PI/2))
+				geometry.append(_b("Lamp",Vector3(x*0.9,0.58,1.96),Vector3(0.21,0.13,0.08),AMBER))
+			return _finish(title,paint,"metal",[_part("wreck",title,"metal",65,geometry)])
+		"yard_heap", "yard_beams":
+			var heap := kind == "yard_heap"
+			title = "Scrap Heap" if heap else "Salvage Beams"
+			var geometry := []
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 1974
+			for i in (15 if heap else 4):
+				var center := Vector3((i%2-0.5)*0.6,0.2+(i/2)*0.4,0)
+				var angle := Vector3.ZERO
+				if heap:
+					center = Vector3(rng.randf_range(-0.85,0.85),0.22+0.22*(i/4),rng.randf_range(-0.6,0.6))
+					angle = Vector3(rng.randf_range(-0.18,0.18),rng.randf_range(-PI,PI),0)
+				var tint := Color("94593d") if i%3 == 0 else STEEL
+				geometry.append(_b("Web",center,Vector3(0.19,0.34,2.4),tint,angle))
+				for side: float in [-1,1]:
+					geometry.append(_b("Flange",center+Basis.from_euler(angle)*Vector3.UP*side*0.16,Vector3(0.55,0.08,2.4),tint,angle))
+			return _finish(title,STEEL,"metal",[_part("salvage",title,"metal",48,geometry)])
 		"smoke_grenade", "explosive_grenade":
 			var smoke := kind == "smoke_grenade"
 			title = "Smoke Grenade" if smoke else "Explosive Grenade"

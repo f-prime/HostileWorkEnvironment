@@ -93,14 +93,12 @@ static func build(a) -> void:
 		a._box(Vector3(x,1.55,-10),Vector3(0.18,3.1,8),Finish.MARK,true)
 	a._label("DISPATCH  /  SCALE OFFICE",Vector3(-13.9,2.64,-5.88),29, RUBBER)
 	for x: float in [-13.1,-11.8]:
-		a._landscape_cylinder(Vector3(x,0.33,-5.97),0.53,0.24,RUBBER,12)
-		var wheel: MeshInstance3D = a.get_child(-1)
-		wheel.rotation.x = PI/2
+		a._pickup("yard_wheel",Vector3(x,0,-5.72))
 	# Wheel stacks and shallow oily patches beside the salvage lanes.
 	for p: Vector3 in [Vector3(-18,0,7),Vector3(16,0,-6),Vector3(10,0,12)]:
+		var support := -1
 		for i in 4:
-			a._landscape_cylinder(p+Vector3.UP*(0.14+i*0.28),0.57,0.27,RUBBER,12,true)
-			a._landscape_cylinder(p+Vector3.UP*(0.28+i*0.28),0.28,0.016,Finish.FELT,12)
+			support = a._pickup("yard_tire",p,0,support)
 		a._box(p+Vector3(2,0.012,0),Vector3(1.3,0.015,3.6),Finish.GLASS,false,0,0.35)
 	for x: float in [-20.5,-18.6,-15,-12.4,-9.5,-6.3]:
 		for side: float in [-1,1]:
@@ -111,25 +109,15 @@ static func build(a) -> void:
 		a.spawn_points.append(a.to_global(p))
 	# Crushed shells stacked in rows, with mismatched paint and exposed grilles.
 	for base: Vector3 in [Vector3(-14,0,5),Vector3(-8,0,12),Vector3(14,0,-12),Vector3(18,0,8)]:
-		for i in 4:
-			var p := base+Vector3((i%2)*2.1,i/2*0.95,0)
-			var color: Color = [Finish.ENAMEL,Finish.GLASS,RUST,Finish.ZINC][rng.randi_range(0,3)]
-			a._box(p+Vector3.UP*0.38,Vector3(1.95,0.76,4.2),color,true)
-			a._box(p+Vector3(0,0.86,0.2),Vector3(1.74,0.33,2.15),Finish.GLASS,true)
-			a._box(p+Vector3(0,0.38,2.12),Vector3(1.55,0.2,0.08),RUBBER)
-			for x: float in [-0.78,0.78]:
-				a._box(p+Vector3(x,0.5,2.13),Vector3(0.24,0.17,0.08),Finish.MARK)
-				a._box(p+Vector3(x,0.47,-2.13),Vector3(0.28,0.18,0.08),Finish.ENAMEL)
-			for x: float in [-0.95,0.95]:
-				for z: float in [-1.25,1.25]:
-					a._landscape_cylinder(p+Vector3(x,0.28,z),0.31,0.16,RUBBER,10)
-					var tire: MeshInstance3D = a.get_child(-1)
-					tire.rotation.z = PI/2
+		for i in 2:
+			var p := base + Vector3.RIGHT*i*2.1
+			var support: int = a._pickup("yard_car" if i else "yard_wagon",p)
+			a._pickup("yard_wagon" if i else "yard_car",p,0,support)
 	for base: Vector3 in [Vector3(-21,0,10),Vector3(0,0,-9),Vector3(19,0,-5)]:
-		for i in 22:
-			var p := base+Vector3(rng.randf_range(-1.5,1.5),rng.randf_range(0.15,1.0),rng.randf_range(-1.8,1.8))
-			a._box(p,Vector3(0.45,0.24,rng.randf_range(1,3)), RUST if i%2 else Finish.ZINC,false,rng.randf_range(-0.5,0.5),rng.randf_range(0,PI))
-		a._box(base+Vector3.UP*0.48,Vector3(2.7,0.96,3),RUBBER,true)
+		a._pickup("yard_heap",base,rng.randf_range(-PI,PI))
+	for i in 6:
+		var feet: Vector3 = [Vector3(6,0,-5),Vector3(13,0,1),Vector3(6,0,9),Vector3(-1,0,1),Vector3(1,0,-4),Vector3(12,0,6)][i]
+		a._pickup("yard_beams" if i >= 4 else ("yard_wagon" if i%2 else "yard_car"),feet)
 	for i in 18:
 		var p := Vector3(-20 + (i%6)*7,0,[-2,4,14][i/6])
 		a._pickup(["microwave","bin","cabinet","extinguisher","fridge","monitor"][i%6],p,rng.randf_range(-PI,PI))

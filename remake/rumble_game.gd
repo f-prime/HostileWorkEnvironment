@@ -17,7 +17,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 32
+const PROTOCOL := 33
 const SalvageCrane = preload("res://remake/salvage_crane.gd")
 var crane: SalvageCrane
 const DESK_GRENADE_SECONDS := DeskSupplies.RESET_SECONDS
@@ -1699,6 +1699,11 @@ func _can_reach_pickup(actor: RumbleActor, prop: RumblePickup) -> bool:
 	var eye := actor.camera.global_position
 	var bounds := Catalog.assembly_bounds(prop.kind, prop.remaining_parts)
 	var points: Array[Vector3] = [prop.nearest_point_to(eye), prop.interaction_point()]
+	if prop.kind.begins_with("yard_"):
+		# The top face of a tire or car can be covered by the next one up.
+		# Test the exposed sides before rejecting a grab on the lower item.
+		for side: Vector3 in [Vector3.RIGHT,Vector3.LEFT,Vector3.FORWARD,Vector3.BACK]:
+			points.append(prop.to_global(bounds.get_center()+side*bounds.size*0.5))
 	# A monitor can hide a desk's centre without hiding the whole desktop.
 	for x in [-0.45, 0.0, 0.45]:
 		for z in [-0.45, 0.0, 0.45]:
