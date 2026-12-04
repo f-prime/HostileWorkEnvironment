@@ -5,6 +5,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const Ballot = preload("res://remake/arena_ballot.gd")
 const Splash = preload("res://remake/studio_splash.gd")
 const Workshop = preload("res://tools/AnnexWorkshop.tscn")
+const Layout = preload("res://tools/annex_layout.gd")
 const Actor = preload("res://remake/rumble_actor.gd")
 var failures := 0
 
@@ -144,6 +145,8 @@ func run() -> void:
 	await process_frame
 	check(workshop._world.validate_navigation() and workshop._eye.is_current(),
 		"the editable blockout starts a first-person walk-through with valid routes")
+	check(Layout.warnings(workshop._layout, workshop._architecture, workshop._world, true).is_empty(),
+		"the walk-through layout has no fixture collisions or blocked routes")
 	var space: PhysicsDirectSpaceState3D = workshop.get_world_3d().direct_space_state
 	var moved_wall := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(4.5, 1.5, -15), Vector3(6, 1.5, -15), 1))
 	check(not moved_wall.is_empty() and is_equal_approx(moved_wall.position.x, 5.41),
@@ -186,6 +189,74 @@ func run() -> void:
 	check(jumper.global_position.x > -9.65 and jumper.global_position.y < 1.0,
 		"a normal multiplayer jump clears the solid half-wall and lands in the atrium: %s" % jumper.global_position)
 	jumper.queue_free()
+	var walk = workshop._walk
+	check(walk != null and is_instance_valid(walk), "the walk editor stays active for direct editing")
+	walk.reset_to_saved()
+	await physics_frame
+	var before_place: int = workshop._layout.size()
+	walk.selected_kind_index = Layout.TYPES.keys().find("plant")
+	walk.rig.global_position = Vector3(0, 0.08, 7)
+	walk.rig.rotation.y = 0.0
+	walk.eye.rotation.x = 0.0
+	await physics_frame
+	await physics_frame
+	walk.place_selected_kind()
+	check(workshop._layout.size() == before_place + 1 and workshop._layout.back().kind == "plant",
+		"the walk editor places a new fixture in front of the player")
+	var placed_index: int = workshop._layout.size() - 1
+	var placed_at: Vector3 = workshop._layout[placed_index].position
+	walk.eye.rotation.x = -0.4
+	await physics_frame
+	await physics_frame
+	walk.select_target()
+	check(walk.selected_fixture == placed_index,
+		"aiming at a placed fixture selects it in the walk editor")
+	walk.eye.rotation.x = 0.0
+	walk.move_selected_to(Vector3(2.0, placed_at.y, placed_at.z))
+	check(is_equal_approx(workshop._layout[placed_index].position.x, 2.0)
+		and is_equal_approx(workshop._layout[placed_index].position.z, placed_at.z),
+		"the walk editor moves the selected fixture on the grid")
+	var yaw_before: float = workshop._layout[placed_index].yaw
+	walk.rotate_selection()
+	check(not is_equal_approx(workshop._layout[placed_index].yaw, yaw_before),
+		"the walk editor rotates the selected fixture")
+	walk.undo()
+	check(is_equal_approx(workshop._layout[placed_index].yaw, yaw_before),
+		"Undo restores a rotated fixture")
+	walk.redo()
+	check(not is_equal_approx(workshop._layout[placed_index].yaw, yaw_before),
+		"Redo reapplies a rotated fixture")
+	walk.select_fixture(placed_index)
+	walk.delete_selection()
+	check(workshop._layout.size() == before_place, "the walk editor deletes the selected fixture")
+	walk.undo()
+	check(workshop._layout.size() == before_place + 1, "Undo restores a deleted fixture")
+	var parapet_index := -1
+	for i in workshop._architecture.size():
+		if workshop._architecture[i].kind == "parapet":
+			parapet_index = i
+			break
+	check(parapet_index >= 0, "the mezzanine half-walls are editable structure pieces")
+	var parapet_size: Vector3 = workshop._architecture[parapet_index].size
+	walk.select_structure(parapet_index)
+	walk.rotate_selection()
+	var rotated_size: Vector3 = workshop._architecture[parapet_index].size
+	check(is_equal_approx(rotated_size.x, parapet_size.z) and is_equal_approx(rotated_size.z, parapet_size.x),
+		"the walk editor rotates a selected wall or half-wall")
+	walk.undo()
+	check(workshop._architecture[parapet_index].size.is_equal_approx(parapet_size),
+		"Undo restores a rotated structure piece")
+	var walk_save := "user://annex_walk_%d.cfg" % OS.get_process_id()
+	walk.save_to(walk_save)
+	check(FileAccess.file_exists(walk_save), "the walk editor saves to a chosen layout file")
+	workshop._fresh_layout()
+	workshop._load(walk_save)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(walk_save))
+	check(workshop._layout.size() == before_place + 1 and workshop._architecture.size() >= parapet_index,
+		"a walk-editor save reloads its fixtures and structure")
+	await workshop.validate_layout()
+	check(workshop._warning.text.is_empty(),
+		"the workshop Validate command accepts an edited layout with clear routes and collisions")
 	workshop.queue_free()
 	await process_frame
 	print("MORNING BRIEF: ", "PASS" if failures == 0 else "%d failures" % failures)

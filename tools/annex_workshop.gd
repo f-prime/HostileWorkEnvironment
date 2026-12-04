@@ -1,14 +1,12 @@
 extends Node3D
 
 const Arena = preload("res://remake/office_arena.gd")
+const Layout = preload("res://tools/annex_layout.gd")
+const WalkEditor = preload("res://tools/annex_walk_editor.gd")
 const SAVE_PATH := "user://annex_layout.cfg"
-const TYPES := {
-	"workstation": "Workstation", "combat_spawn": "Combat spawn", "filing_wall": "Static wall",
-	"cubicle_panel": "Cubicle panel", "plant": "Plant", "table": "Table", "chair": "Chair",
-	"copier": "Copier", "water_cooler": "Water cooler", "couch": "Couch",
-	"cabinet": "Cabinet", "lamp": "Lamp", "whiteboard": "Whiteboard", "bin": "Bin", "fridge": "Fridge",
-}
-const GRID := 0.5
+const TYPES := Layout.TYPES
+const GRID := Layout.GRID
+
 var _layout := Arena.annex_defaults()
 var _architecture := Arena.annex_architecture()
 var _footprints: Dictionary[String, Vector2] = {}
@@ -24,11 +22,15 @@ var _plan := Control.new()
 var _toolbar := VBoxContainer.new()
 var _kind := OptionButton.new()
 var _floor_button := Button.new()
+var _structure_button := CheckButton.new()
 var _status := Label.new()
-var _walk_hint := Label.new()
+var _warning := Label.new()
+var _save_dialog: FileDialog
 var _world: RumbleArena
-var _walk_rig: CharacterBody3D
+var _walk: Node
 var _eye: Camera3D
+var _saved_layout: Array = []
+var _saved_architecture: Array = []
 
 
 func _ready() -> void:
@@ -55,10 +57,9 @@ func _ready() -> void:
 	_floor_button.text = "Level: Ground"
 	_floor_button.pressed.connect(_toggle_floor)
 	bar.add_child(_floor_button)
-	var structure := CheckButton.new()
-	structure.text = "Edit Walls & Rails"
-	structure.toggled.connect(_set_structure_mode)
-	bar.add_child(structure)
+	_structure_button.text = "Edit Walls & Rails"
+	_structure_button.toggled.connect(_set_structure_mode)
+	bar.add_child(_structure_button)
 	var routes := CheckButton.new()
 	routes.text = "Routes"
 	routes.button_pressed = true
@@ -68,17 +69,31 @@ func _ready() -> void:
 	bar.add_child(routes)
 	_button(bar, "Rotate", _rotate)
 	_button(bar, "Delete", _delete)
-	_button(bar, "Walk / Validate", _start_walk)
+	_button(bar, "Walk Editor", _start_walk)
+	_button(bar, "Validate", validate_layout)
 	_button(bar, "Save Layout", _save)
+	_button(bar, "Save As", save_as)
 	_button(bar, "Load Layout", _load)
 	_button(bar, "Fresh Layout", _fresh_layout)
+	_button(bar, "Reset to Saved", reset_to_saved)
 	_toolbar.add_child(_status)
-	_set_status("Click empty space to place; click and drag a marker to move it.")
-	structure.button_pressed = "--edit-structure" in OS.get_cmdline_user_args()
-	overlay.add_child(_walk_hint)
-	_walk_hint.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_walk_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_walk_hint.hide()
+	_warning.add_theme_color_override("font_color", Color("ffb28a"))
+	_toolbar.add_child(_warning)
+	_save_dialog = FileDialog.new()
+	_save_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	_save_dialog.access = FileDialog.ACCESS_USERDATA
+	_save_dialog.add_filter("*.cfg ; Atrium layout")
+	_save_dialog.current_path = SAVE_PATH
+	_save_dialog.file_selected.connect(func(path: String) -> void: _save(path))
+	overlay.add_child(_save_dialog)
+	if DisplayServer.get_name() != "headless" and "--workshop-fresh" not in OS.get_cmdline_user_args():
+		_load(SAVE_PATH)
+	_saved_layout = _layout.duplicate(true)
+	_saved_architecture = _architecture.duplicate(true)
+	if _status.text.is_empty():
+		_set_status("Click empty space to place; click and drag a marker to move it.")
+	_structure_button.button_pressed = "--edit-structure" in OS.get_cmdline_user_args()
+	_refresh_warnings()
 
 
 func _button(parent: Control, text: String, pressed: Callable) -> void:
@@ -90,6 +105,70 @@ func _button(parent: Control, text: String, pressed: Callable) -> void:
 
 func _set_status(text: String) -> void:
 	_status.text = "%s  |  %s" % ["Ground floor" if _floor == 0.0 else "Galleries", text]
+
+
+func get_layout() -> Array:
+	return _layout
+
+
+func set_layout(layout: Array) -> void:
+	_layout = layout
+	_plan.queue_redraw()
+
+
+func get_architecture() -> Array:
+	return _architecture
+
+
+func set_architecture(structure: Array) -> void:
+	_architecture = structure
+	_plan.queue_redraw()
+
+
+func select_fixture(index: int) -> void:
+	_selected = index
+	_selected_structure = -1
+	_plan.queue_redraw()
+
+
+func select_structure(index: int) -> void:
+	_selected_structure = index
+	_selected = -1
+	_plan.queue_redraw()
+
+
+func clear_selection() -> void:
+	_clear_selection()
+
+
+func _refresh_warnings(deep := false) -> void:
+	var world: RumbleArena = _world if deep and is_instance_valid(_world) else null
+	var found: PackedStringArray = Layout.warnings(_layout, _architecture, world, world != null)
+	if found.is_empty():
+		_warning.text = ""
+		return
+	_warning.text = "WARNINGS: " + found[0]
+	if found.size() > 1:
+		_warning.text += "  (+%d more)" % (found.size() - 1)
+
+
+func validate_layout() -> void:
+	_world = rebuild_arena()
+	# Navigation is assembled after the physics server has seen the new shapes.
+	for _frame in 12:
+		if is_instance_valid(_world) and _world.navigation_ready:
+			break
+		await get_tree().physics_frame
+	if not is_instance_valid(_world):
+		return
+	var found: PackedStringArray = Layout.warnings(_layout, _architecture, _world, true)
+	_refresh_warnings(true)
+	if found.is_empty():
+		_set_status("Validated: no fixture collisions, blocked routes, broken stairs, or off-deck props.")
+	else:
+		_set_status("Validation found %d issue%s. First: %s" % [found.size(),
+			"" if found.size() == 1 else "s", found[0]])
+	_plan.queue_redraw()
 
 
 func _map_scale() -> float:
@@ -146,11 +225,18 @@ func _draw_structure() -> void:
 		if _structure_on_floor(piece):
 			var selected := index == _selected_structure
 			var color := Color("9cdae0") if piece.kind in ["rail", "parapet"] else Color("e7e7de")
-			var width := maxf(size.x, 4.0 / _map_scale()) if selected else size.x
-			var depth := maxf(size.z, 4.0 / _map_scale()) if selected else size.z
+			var width := maxf(absf(size.x), 4.0 / _map_scale()) if selected else absf(size.x)
+			var depth := maxf(absf(size.z), 4.0 / _map_scale()) if selected else absf(size.z)
 			_rect(Vector2(at.x, at.z), Vector2(width, depth), Color("ffca80") if selected else color)
 		elif piece.kind == "door" and _floor == 0.0:
 			_rect(Vector2(at.x, at.z), Vector2(size.x, size.z), Color("6ca89c"))
+		elif piece.kind == Arena.ANNEX_STAIR_KIND and _floor == 0.0:
+			var bottom := Vector2(at.x, at.z) - Vector2(size.x, size.z) * 0.5
+			var top := Vector2(at.x, at.z) + Vector2(size.x, size.z) * 0.5
+			var across := (top - bottom).normalized().orthogonal()
+			var selected := index == _selected_structure
+			_rect((bottom + top) * 0.5, (top - bottom).abs() + across.abs() * Arena.ANNEX_STAIR_WIDTH,
+				Color("ffca80") if selected else Color("46575c"))
 
 
 func _structure_on_floor(piece: Dictionary) -> bool:
@@ -181,9 +267,10 @@ func _draw_markers() -> void:
 		_plan.draw_circle(pos, 4.0, color)
 		_plan.draw_line(pos, pos + Vector2.UP.rotated(-entry.yaw) * 9, color, 2.0)
 		if not _edit_structure and i == _selected:
-			_plan.draw_string_outline(ThemeDB.fallback_font, pos + Vector2(10, -10), TYPES[entry.kind],
+			var label: String = TYPES.get(entry.kind, entry.kind)
+			_plan.draw_string_outline(ThemeDB.fallback_font, pos + Vector2(10, -10), label,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color("24222a"))
-			_plan.draw_string(ThemeDB.fallback_font, pos + Vector2(10, -10), TYPES[entry.kind],
+			_plan.draw_string(ThemeDB.fallback_font, pos + Vector2(10, -10), label,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 14, color)
 
 
@@ -207,9 +294,7 @@ func _on_floor(at: Vector3) -> bool:
 
 
 func _can_place(at: Vector3) -> bool:
-	if _floor > 0.0:
-		return Arena.annex_on_gallery(Vector2(at.x, at.z), _architecture)
-	return absf(at.x) < Arena.ANNEX_HALF_SIZE.x and absf(at.z) < Arena.ANNEX_HALF_SIZE.y
+	return Layout.placement_valid(at, _architecture)
 
 
 func _plan_input(event: InputEvent) -> void:
@@ -236,12 +321,14 @@ func _plan_input(event: InputEvent) -> void:
 			_layout.append({"kind": TYPES.keys()[_kind.selected], "position": at, "yaw": 0.0})
 			_selected = _layout.size() - 1
 		var entry: Dictionary = _layout[_selected]
-		_set_status("%s selected · %d fixtures" % [TYPES[entry.kind], _layout.size()])
+		_set_status("%s selected · %d fixtures" % [TYPES.get(entry.kind, entry.kind), _layout.size()])
+		_refresh_warnings()
 		_plan.queue_redraw()
 	elif event is InputEventMouseMotion and _dragging and _selected >= 0:
 		var at := _position_on_plan(event.position)
 		if _can_place(at):
 			_layout[_selected].position = at
+			_refresh_warnings()
 			_plan.queue_redraw()
 
 
@@ -265,7 +352,7 @@ func _structure_input(event: InputEvent) -> void:
 			_drag_origin = event.position
 			_structure_origin = _architecture[_selected_structure].position
 			var piece: Dictionary = _architecture[_selected_structure]
-			_set_status("%s selected · Drag to move, Rotate to turn 90°, or Delete to remove." % piece.kind.capitalize())
+			_set_status("%s selected · Drag to move, Rotate to turn 90°, or Delete to remove." % str(piece.kind).capitalize())
 		else:
 			_set_status("Click one of the white walls or blue half-walls on this floor.")
 		_plan.queue_redraw()
@@ -274,6 +361,7 @@ func _structure_input(event: InputEvent) -> void:
 		var target := _structure_origin + Vector3(snappedf(delta.x, GRID), 0.0, snappedf(delta.y, GRID))
 		if absf(target.x) <= Arena.ANNEX_HALF_SIZE.x and absf(target.z) <= Arena.ANNEX_HALF_SIZE.y:
 			_architecture[_selected_structure].position = target
+			_refresh_warnings()
 			_plan.queue_redraw()
 
 
@@ -282,10 +370,12 @@ func _structure_at(point: Vector2) -> int:
 	var best := 7.0
 	for i in _architecture.size():
 		var piece: Dictionary = _architecture[i]
-		if not _structure_on_floor(piece):
+		if not _structure_on_floor(piece) and not (piece.kind == Arena.ANNEX_STAIR_KIND and _floor == 0.0):
 			continue
 		var center := _map_point(Vector2(piece.position.x, piece.position.z))
-		var half := Vector2(piece.size.x, piece.size.z) * _map_scale() * 0.5
+		var half := Vector2(absf(piece.size.x), absf(piece.size.z)) * _map_scale() * 0.5
+		if piece.kind == Arena.ANNEX_STAIR_KIND:
+			half = Vector2(Arena.ANNEX_STAIR_WIDTH, absf(piece.size.z)) * _map_scale() * 0.5
 		var delta := (point - center).abs() - half
 		var distance := Vector2(maxf(0, delta.x), maxf(0, delta.y)).length()
 		if distance < best:
@@ -315,11 +405,17 @@ func _toggle_floor() -> void:
 
 func _rotate() -> void:
 	if _edit_structure and _selected_structure >= 0:
-		var size: Vector3 = _architecture[_selected_structure].size
-		_architecture[_selected_structure].size = Vector3(size.z, size.y, size.x)
+		var piece: Dictionary = _architecture[_selected_structure]
+		var size: Vector3 = piece.size
+		if piece.kind == Arena.ANNEX_STAIR_KIND:
+			piece.size = Vector3(-size.z, 0.0, size.x)
+		else:
+			piece.size = Vector3(size.z, size.y, size.x)
+		_refresh_warnings()
 		_plan.queue_redraw()
 	elif _selected >= 0:
 		_layout[_selected].yaw = fposmod(_layout[_selected].yaw + PI / 4, TAU)
+		_refresh_warnings()
 		_plan.queue_redraw()
 
 
@@ -328,10 +424,12 @@ func _delete() -> void:
 		_architecture.remove_at(_selected_structure)
 		_clear_selection()
 		_set_status("Structure removed from this layout.")
+		_refresh_warnings()
 		_plan.queue_redraw()
 	elif _selected >= 0:
 		_layout.remove_at(_selected)
 		_selected = -1
+		_refresh_warnings()
 		_plan.queue_redraw()
 
 
@@ -342,7 +440,21 @@ func _fresh_layout() -> void:
 	if _floor != 0.0:
 		_toggle_floor()
 	_set_status("Fresh layout loaded. Saved layout is still available under Load Layout.")
+	_refresh_warnings()
 	_plan.queue_redraw()
+
+
+func reset_to_saved() -> void:
+	_layout = _saved_layout.duplicate(true)
+	_architecture = _saved_architecture.duplicate(true)
+	_clear_selection()
+	_set_status("Restored the layout saved when the workshop opened.")
+	_refresh_warnings()
+	_plan.queue_redraw()
+
+
+func save_as() -> void:
+	_save_dialog.popup_centered_ratio(0.55)
 
 
 func _save(path := SAVE_PATH) -> void:
@@ -350,6 +462,9 @@ func _save(path := SAVE_PATH) -> void:
 	file.set_value("annex", "fixtures", _layout)
 	file.set_value("annex", "architecture", _architecture)
 	var error := file.save(path)
+	if error == OK:
+		_saved_layout = _layout.duplicate(true)
+		_saved_architecture = _architecture.duplicate(true)
 	_set_status("Saved to " + ProjectSettings.globalize_path(path) if error == OK else error_string(error))
 
 
@@ -359,7 +474,7 @@ func _load(path := SAVE_PATH) -> void:
 		_set_status("No saved layout found.")
 		return
 	var layout: Variant = file.get_value("annex", "fixtures", [])
-	if not layout is Array or layout.size() > 200:
+	if not layout is Array or layout.size() > 400:
 		_set_status("Invalid layout.")
 		return
 	for entry in layout:
@@ -368,31 +483,55 @@ func _load(path := SAVE_PATH) -> void:
 			_set_status("Invalid fixture in saved layout.")
 			return
 	var architecture: Variant = file.get_value("annex", "architecture", Arena.annex_legacy_architecture())
-	if not architecture is Array or architecture.size() > 200:
+	if not architecture is Array or architecture.size() > 400:
 		_set_status("Invalid architecture in saved layout.")
 		return
 	for piece in architecture:
-		if not piece is Dictionary or piece.get("kind") not in ["wall", "rail", "parapet", "door", "gallery", "office roof"] \
+		var kind: String = str(piece.get("kind", ""))
+		if not piece is Dictionary or kind not in Layout.STRUCTURE_KINDS \
 				or not piece.get("position") is Vector3 or not piece.position.is_finite() \
-				or not piece.get("size") is Vector3 or not piece.size.is_finite() \
-				or minf(piece.size.x, minf(piece.size.y, piece.size.z)) <= 0.0:
+				or not piece.get("size") is Vector3 or not piece.size.is_finite():
+			_set_status("Invalid structure in saved layout.")
+			return
+		var size: Vector3 = piece.size
+		if kind == Arena.ANNEX_STAIR_KIND:
+			if is_equal_approx(size.x, 0.0) and is_equal_approx(size.z, 0.0):
+				_set_status("Invalid structure in saved layout.")
+				return
+		elif minf(size.x, minf(size.y, size.z)) <= 0.0:
 			_set_status("Invalid structure in saved layout.")
 			return
 	_layout = layout
 	_architecture.assign(architecture)
+	_upgrade_legacy_stairs()
+	_saved_layout = _layout.duplicate(true)
+	_saved_architecture = _architecture.duplicate(true)
 	_clear_selection()
+	_refresh_warnings()
 	_plan.queue_redraw()
 	_set_status("Loaded your saved layout.")
 
 
-func _start_walk() -> void:
-	_world = Arena.new()
-	_world.map_id = "annex"
-	_world.annex_layout = _layout.duplicate(true)
-	_world.annex_structure = _architecture.duplicate(true)
-	add_child(_world)
-	for id in _world.pickup_spawns.size():
-		var entry: Dictionary = _world.pickup_spawns[id]
+func _upgrade_legacy_stairs() -> void:
+	# Old saves predate editable stair records. Add pieces that reproduce their
+	# fallback runs so those stairs can be selected and moved in the editor.
+	if not Arena.annex_is_legacy_structure(_architecture):
+		return
+	for piece: Dictionary in _architecture:
+		if piece.kind == Arena.ANNEX_STAIR_KIND:
+			return
+	for stair: Array in Arena.annex_stairs(_architecture):
+		_architecture.append(Arena._annex_stair_piece(stair[0], stair[1]))
+
+
+func rebuild_arena() -> RumbleArena:
+	var new_world := Arena.new()
+	new_world.map_id = "annex"
+	new_world.annex_layout = _layout.duplicate(true)
+	new_world.annex_structure = _architecture.duplicate(true)
+	add_child(new_world)
+	for id in new_world.pickup_spawns.size():
+		var entry: Dictionary = new_world.pickup_spawns[id]
 		var prop := RumblePickup.new()
 		prop.simulation_enabled = false
 		prop.pickup_id = id
@@ -400,67 +539,51 @@ func _start_walk() -> void:
 		prop.position = entry.position
 		prop.rotation.y = entry.yaw
 		prop.support_id = entry.support_id
-		_world.add_child(prop)
-		_world.track_pickup(prop)
-	_walk_rig = CharacterBody3D.new()
-	_walk_rig.collision_layer = 0
-	_walk_rig.collision_mask = 1 | 4
-	_walk_rig.floor_snap_length = 0.3
-	_world.add_child(_walk_rig)
-	var collision := CollisionShape3D.new()
-	var capsule := CapsuleShape3D.new()
-	capsule.radius = Arena.ACTOR_RADIUS
-	capsule.height = Arena.ACTOR_HEIGHT
-	collision.shape = capsule
-	collision.position.y = Arena.ACTOR_HEIGHT * 0.5
-	_walk_rig.add_child(collision)
-	_eye = Camera3D.new()
-	_eye.position.y = 1.54
-	_walk_rig.add_child(_eye)
-	_eye.make_current()
-	_walk_rig.position = Vector3(0, 0.08, 7)
-	if _selected >= 0 and _layout[_selected].kind == "combat_spawn":
-		_walk_rig.position = _layout[_selected].position + Vector3.UP * 0.08
+		new_world.add_child(prop)
+		new_world.track_pickup(prop)
+	if is_instance_valid(_world):
+		if is_instance_valid(_walk):
+			_walk.rebind(new_world)
+		_world.queue_free()
+	_world = new_world
+	_refresh_warnings()
+	return _world
+
+
+func _start_walk() -> void:
+	rebuild_arena()
+	_walk = WalkEditor.new()
+	_walk.setup(self, _world)
+	_walk.exit_requested.connect(_stop_walk)
+	add_child(_walk)
+	_eye = _walk.eye
 	_plan.hide()
 	_toolbar.hide()
-	_walk_hint.show()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_walk_hint.text = "WASD walk · Shift sprint · Space jump · Esc return to plan"
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not is_instance_valid(_world):
-		return
-	if event.is_action_pressed("ui_cancel"):
-		var valid := _world.validate_navigation()
+func _stop_walk() -> void:
+	var layout_warnings: PackedStringArray = Layout.warnings(_layout, _architecture)
+	var navigation_ok: bool = is_instance_valid(_world) and _world.validate_navigation()
+	if is_instance_valid(_walk):
+		_walk.queue_free()
+	_walk = null
+	_eye = null
+	if is_instance_valid(_world):
 		_world.queue_free()
-		_world = null
-		_walk_hint.hide()
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		_plan.show()
-		_toolbar.show()
-		_set_status("Spawns and all four gallery routes are reachable." if valid else "Validation found a blocked route or missing spawn.")
-	elif event is InputEventMouseMotion:
-		_walk_rig.rotate_y(-event.relative.x * 0.003)
-		_eye.rotation.x = clampf(_eye.rotation.x - event.relative.y * 0.003, -1.4, 1.4)
-
-
-func _physics_process(delta: float) -> void:
-	if not is_instance_valid(_world):
-		return
-	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var speed := RumbleActor.RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else RumbleActor.WALK_SPEED
-	var move := _walk_rig.basis * Vector3(input.x, 0, input.y) * speed
-	_walk_rig.velocity.x = move.x
-	_walk_rig.velocity.z = move.z
-	if _walk_rig.is_on_floor() and Input.is_action_just_pressed("jump"):
-		_walk_rig.velocity.y = 6.0
+	_world = null
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_plan.show()
+	_toolbar.show()
+	_plan.queue_redraw()
+	_refresh_warnings()
+	if not navigation_ok:
+		_set_status("Validation found a blocked route or missing spawn.")
+	elif not layout_warnings.is_empty():
+		_set_status("Returned to plan. Layout has warnings: " + layout_warnings[0])
 	else:
-		_walk_rig.velocity.y -= 18.0 * delta
-	_walk_rig.move_and_slide()
-	var origin := _eye.global_position
-	var ray := PhysicsRayQueryParameters3D.create(origin, origin - _eye.global_basis.z * 35.0, 1 | 4)
-	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-	var distance := "35m+" if hit.is_empty() else "%.1fm" % origin.distance_to(hit.position)
-	_walk_hint.text = "WASD walk · Shift sprint · Space jump · Esc return to plan   |   %s · Sightline: %s\n\n+" \
-		% [_world.room_name(_walk_rig.global_position), distance]
+		_set_status("Back to the plan. Changes made while walking are preserved.")
+
+
+func save_layout(path := SAVE_PATH) -> void:
+	_save(path)

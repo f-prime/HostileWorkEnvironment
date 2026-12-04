@@ -90,6 +90,7 @@ const ANNEX_STAIRS := [
 	[Vector2(-12, 10), Vector2(-12, 2)], [Vector2(8, -11), Vector2(0, -11)],
 	[Vector2(12, -10), Vector2(12, -2)], [Vector2(-8, 11), Vector2(0, 11)],
 ]
+const ANNEX_STAIR_KIND := "stair"
 const ANNEX_LEGACY_STAIRS := [
 	[Vector2(-11, -14), Vector2(-11, -6)], [Vector2(-11, 14), Vector2(-11, 6)],
 	[Vector2(11, -14), Vector2(11, -6)], [Vector2(11, 14), Vector2(11, 6)],
@@ -156,7 +157,7 @@ static func annex_defaults() -> Array:
 		_annex_fixture(layout, "workstation", -20.5, z, -PI / 2 if z != 7.0 else 0.0)
 	for z: float in [-15.5, -3.0, 4.2, 7.0]:
 		_annex_fixture(layout, "workstation", -15.5, z, PI / 2)
-	for x: float in [-20.5, -15.5]:
+	for x: float in [-20.15, -15.72]:
 		for z: float in ([-6.0, -3.0, 3.0, 5.5] if x < -18 else [3.0, 5.5]):
 			_annex_fixture(layout, "cubicle_panel", x, z)
 	for z: float in [-14.5, -10.5, -7.0, -4.5, 1.0, 4.5, 7.0]:
@@ -164,9 +165,9 @@ static func annex_defaults() -> Array:
 	for z: float in [-6.5, -3.2, 4.5, 7.0]:
 		_annex_fixture(layout, "workstation", 15.5, z, -PI / 2)
 	for z: float in [-5.8, -3.2, 2.8, 5.8]:
-		_annex_fixture(layout, "cubicle_panel", 20.35, z)
+		_annex_fixture(layout, "cubicle_panel", 20.15, z)
 	for z: float in [-4.9, 5.8]:
-		_annex_fixture(layout, "cubicle_panel", 15.5, z)
+		_annex_fixture(layout, "cubicle_panel", 15.72, z)
 	_annex_fixture(layout, "cubicle_panel", -17.5, -15, PI / 2)
 	_annex_fixture(layout, "couch", -15.5, -9.6)
 	_annex_fixture(layout, "copier", -15, -7.5)
@@ -199,9 +200,9 @@ static func annex_defaults() -> Array:
 		_annex_fixture(layout, "cabinet", -side * 8.6, side * 16.1)
 		_annex_fixture(layout, "plant", -side * 6.1, side * 14.1)
 		_annex_fixture(layout, "bin", side * 5.8, side * 14.1)
-	_annex_fixture(layout, "copier", 8.5, -16)
-	_annex_fixture(layout, "cabinet", 10, -16)
-	_annex_fixture(layout, "fridge", -11, 16)
+	_annex_fixture(layout, "copier", 9.6, -15.2)
+	_annex_fixture(layout, "cabinet", 12.2, -16)
+	_annex_fixture(layout, "fridge", -12.6, 16.2)
 	_annex_fixture(layout, "water_cooler", -8, 16)
 	_annex_fixture(layout, "table", -7.2, 15)
 
@@ -215,7 +216,7 @@ static func annex_defaults() -> Array:
 		_annex_fixture(layout, "couch", side * 3.4, 0, side * PI / 2)
 		_annex_fixture(layout, "table", side * 5.25, side * 0.4, PI / 2)
 		_annex_fixture(layout, "chair", side * 5.25, side * 2.1)
-		_annex_fixture(layout, "chair", side * 3.5, 6.5, PI / 2)
+		_annex_fixture(layout, "chair", 3.5, 6.5 + side * 1.4)
 		_annex_fixture(layout, "bin", side * 8.2, side * 2.5)
 		for z: float in [-8.0, 3.5, 8.0]:
 			_annex_fixture(layout, "plant", side * 6.65, z)
@@ -265,8 +266,8 @@ static func annex_architecture() -> Array[Dictionary]:
 		for x: float in [-5.0, 5.0]:
 			pieces.append(_annex_wall(Vector3(x, 0, side * 13), Vector3(x, 0, side * 17), 3.28))
 
-		# Two slabs meet flush at the bend. Stairs join the short end faces;
-		# the two long segments overlooking the void never need a gap.
+		# Slabs and straight runs are editable pieces in the walk-around editor.
+		# The two long segments overlooking the void never need a stair gap.
 		pieces.append(_annex_box("gallery", Vector3(side * 12, 3.48, side * 5.5), Vector3(4, 0.24, 15)))
 		pieces.append(_annex_box("gallery", Vector3(side * 5, 3.48, side * 11), Vector3(10, 0.24, 4)))
 		_annex_parapet(pieces, Vector2(side * 10, -side * 2), Vector2(side * 10, side * 9))
@@ -278,7 +279,15 @@ static func annex_architecture() -> Array[Dictionary]:
 	# Divide the northwest suite into a private office and a staffed entry.
 	pieces.append(_annex_wall(Vector3(-18.65, 0, -17), Vector3(-18.65, 0, -13.65), 3.28))
 	pieces.append(_annex_wall(Vector3(-18.65, 0, -11.35), Vector3(-18.65, 0, -9.75), 3.28))
+	for stair: Array in ANNEX_STAIRS:
+		pieces.append(_annex_stair_piece(Vector2(stair[0]), Vector2(stair[1])))
 	return pieces
+
+
+static func _annex_stair_piece(bottom: Vector2, top: Vector2) -> Dictionary:
+	var midpoint := (bottom + top) * 0.5
+	return {"kind": ANNEX_STAIR_KIND, "position": Vector3(midpoint.x, 0.0, midpoint.y),
+		"size": Vector3(top.x - bottom.x, 0.0, top.y - bottom.y)}
 
 
 static func _annex_front(pieces: Array[Dictionary], along_z: bool, line: float, first: float, last: float, doors: Array) -> void:
@@ -302,12 +311,26 @@ static func _annex_parapet(pieces: Array[Dictionary], a: Vector2, b: Vector2) ->
 	pieces.append(_annex_wall(Vector3(a.x, SECOND_FLOOR_Y, a.y), Vector3(b.x, SECOND_FLOOR_Y, b.y), ANNEX_PARAPET_HEIGHT, "parapet"))
 
 
-static func annex_stairs(structure: Array) -> Array:
-	# Gallery slabs were never editable; their footprint identifies older saves.
+static func annex_is_legacy_structure(structure: Array) -> bool:
+	# Old saves used a single 5.5 m gallery strip on each side.
 	for piece: Dictionary in structure:
 		if piece.kind == "gallery" and is_equal_approx(piece.size.x, 5.5):
-			return ANNEX_LEGACY_STAIRS
-	return ANNEX_STAIRS
+			return true
+	return false
+
+
+static func annex_stairs(structure: Array) -> Array:
+	# Old saves had no stair records; their walled galleries used the original runs.
+	var stairs: Array = []
+	for piece: Dictionary in structure:
+		if piece.kind != ANNEX_STAIR_KIND:
+			continue
+		var half := Vector2(piece.size.x, piece.size.z) * 0.5
+		var center := Vector2(piece.position.x, piece.position.z)
+		stairs.append([center - half, center + half])
+	if not stairs.is_empty():
+		return stairs
+	return ANNEX_LEGACY_STAIRS if annex_is_legacy_structure(structure) else ANNEX_STAIRS
 
 
 static func annex_on_gallery(at: Vector2, structure: Array) -> bool:
@@ -366,7 +389,7 @@ func _build_annex() -> void:
 	_build_annex_skylight()
 	var structure: Array = annex_architecture() if annex_structure == null else annex_structure
 	var stairs := annex_stairs(structure)
-	var legacy := stairs == ANNEX_LEGACY_STAIRS
+	var legacy := annex_is_legacy_structure(structure)
 	for piece: Dictionary in structure:
 		match piece.kind:
 			"door":
@@ -378,6 +401,10 @@ func _build_annex() -> void:
 				if piece.kind == "parapet":
 					_box(piece.position + Vector3.UP * (piece.size.y * 0.5 - 0.025),
 						Vector3(piece.size.x + 0.03, 0.05, piece.size.z + 0.03), ANNEX_STEEL)
+			"gallery", "office roof":
+				_box(piece.position, piece.size, FLOOR, true)
+			"stair":
+				pass  # The visible run and collision volume come from _build_annex_stair.
 			_:
 				_box(piece.position, piece.size, FLOOR, true)
 	for side: float in [-1.0, 1.0]:
@@ -1445,7 +1472,7 @@ func _build_lighting() -> void:
 					_fixture("ceiling_light", Vector3(x, 3.16, z))
 					_box(Vector3(x, 3.15, z), Vector3(1.8, 0.035, 0.36), Color("fff9e5"))
 					_fixture_art = null
-		if annex_structure == null or annex_stairs(annex_structure) == ANNEX_STAIRS:
+		if annex_structure == null or not annex_is_legacy_structure(annex_structure):
 			for z: float in [-15.0, 15.0]:
 				for x: float in [-9.5, 0.0, 9.5]:
 					var light := OmniLight3D.new()
@@ -1662,7 +1689,7 @@ func _connect_annex_stairs(stairs: Array) -> void:
 	for stair: Array in stairs:
 		var bottom: Vector2 = stair[0]
 		var top: Vector2 = stair[1]
-		var chain := PackedInt64Array([_grid.get(Vector3i(int(bottom.x), 0, int(bottom.y)), -1)])
+		var chain := PackedInt64Array([_grid.get(Vector3i(roundi(bottom.x), 0, roundi(bottom.y)), -1)])
 		for step in range(1, 16):
 			var fraction := float(step) / 16.0
 			var at := bottom.lerp(top, fraction)
@@ -1670,7 +1697,7 @@ func _connect_annex_stairs(stairs: Array) -> void:
 			var id := _graph.get_available_point_id()
 			_graph.add_point(id, p)
 			chain.append(id)
-		chain.append(_grid.get(Vector3i(int(top.x), 1, int(top.y)), -1))
+		chain.append(_grid.get(Vector3i(roundi(top.x), 1, roundi(top.y)), -1))
 		for i in range(chain.size() - 1):
 			if chain[i] >= 0 and chain[i + 1] >= 0 and _clear(_graph.get_point_position(chain[i]), _graph.get_point_position(chain[i + 1])):
 				_graph.connect_points(chain[i], chain[i + 1])
