@@ -86,11 +86,16 @@ const ANNEX_ROOM_WALL := 14.0
 const ANNEX_END_WALL := 13.0
 const ANNEX_SKYLIGHT := Vector2(27.8, 33.8)
 const ANNEX_HEIGHT := 10.4
+const ANNEX_LAYOUT_PATH := "res://remake/annex_layout.cfg"
+
+static var _annex_bundle: Dictionary = {}
+static var _annex_bundle_checked := false
 const ANNEX_STAIRS := [
 	[Vector2(-12, 10), Vector2(-12, 2)], [Vector2(8, -11), Vector2(0, -11)],
 	[Vector2(12, -10), Vector2(12, -2)], [Vector2(-8, 11), Vector2(0, 11)],
 ]
 const ANNEX_STAIR_KIND := "stair"
+const ANNEX_STRUCTURE_KINDS := ["wall", "rail", "parapet", "door", "gallery", "office roof", ANNEX_STAIR_KIND]
 const ANNEX_LEGACY_STAIRS := [
 	[Vector2(-11, -14), Vector2(-11, -6)], [Vector2(-11, 14), Vector2(-11, 6)],
 	[Vector2(11, -14), Vector2(11, -6)], [Vector2(11, 14), Vector2(11, 6)],
@@ -149,7 +154,57 @@ func _finish_navigation() -> void:
 		get_tree().quit(0 if valid else 1)
 
 
+static func bundled_annex_layout() -> Dictionary:
+	# The playable Atrium ships as data so hosts, clients, and dedicated servers
+	# build identical fixtures and pickup order without reading user files.
+	if _annex_bundle_checked:
+		return _annex_bundle
+	_annex_bundle_checked = true
+	var config := ConfigFile.new()
+	if config.load(ANNEX_LAYOUT_PATH) != OK:
+		push_warning("Atrium layout missing: %s" % ANNEX_LAYOUT_PATH)
+		return {}
+	var fixtures: Variant = config.get_value("annex", "fixtures", [])
+	var structure: Variant = config.get_value("annex", "architecture", [])
+	if not fixtures is Array or (fixtures as Array).is_empty() or (fixtures as Array).size() > 400:
+		push_warning("Atrium layout has invalid fixtures.")
+		return {}
+	if not structure is Array or (structure as Array).is_empty() or (structure as Array).size() > 400:
+		push_warning("Atrium layout has invalid structure.")
+		return {}
+	for entry: Variant in fixtures:
+		if not entry is Dictionary:
+			push_warning("Atrium layout has an invalid fixture entry.")
+			return {}
+		var kind: Variant = entry.get("kind")
+		var at: Variant = entry.get("position")
+		var yaw: Variant = entry.get("yaw")
+		if not kind is String or (kind as String).is_empty() or not at is Vector3 \
+				or not (yaw is float or yaw is int) or not (at as Vector3).is_finite() or not is_finite(float(yaw)):
+			push_warning("Atrium layout has an invalid fixture pose.")
+			return {}
+	for piece: Variant in structure:
+		if not piece is Dictionary:
+			push_warning("Atrium layout has an invalid structure piece.")
+			return {}
+		var at: Variant = piece.get("position")
+		var size: Variant = piece.get("size")
+		if str(piece.get("kind", "")) not in ANNEX_STRUCTURE_KINDS or not at is Vector3 \
+				or not size is Vector3 or not (at as Vector3).is_finite() or not (size as Vector3).is_finite():
+			push_warning("Atrium layout has an invalid structure piece.")
+			return {}
+	_annex_bundle = {"fixtures": fixtures, "architecture": structure}
+	return _annex_bundle
+
+
 static func annex_defaults() -> Array:
+	var bundle := bundled_annex_layout()
+	if not bundle.is_empty():
+		return (bundle["fixtures"] as Array).duplicate(true)
+	return _annex_built_defaults()
+
+
+static func _annex_built_defaults() -> Array:
 	var layout: Array = []
 	# Start with the saved west-side desk rows and partitions. The southern
 	# corner desks move into Accounts to make room for the two meeting rooms.
@@ -248,6 +303,16 @@ static func _annex_wall(a: Vector3, b: Vector3, height: float, kind := "wall") -
 
 
 static func annex_architecture() -> Array[Dictionary]:
+	var bundle := bundled_annex_layout()
+	if not bundle.is_empty():
+		var pieces: Array[Dictionary] = []
+		for piece: Dictionary in bundle["architecture"]:
+			pieces.append(piece.duplicate(true))
+		return pieces
+	return _annex_built_architecture()
+
+
+static func _annex_built_architecture() -> Array[Dictionary]:
 	var pieces: Array[Dictionary] = []
 	for side: float in [-1.0, 1.0]:
 		pieces.append(_annex_wall(Vector3(-22, 0, side * 17), Vector3(22, 0, side * 17), ANNEX_HEIGHT))

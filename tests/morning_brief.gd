@@ -5,6 +5,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const Ballot = preload("res://remake/arena_ballot.gd")
 const Splash = preload("res://remake/studio_splash.gd")
 const Workshop = preload("res://tools/AnnexWorkshop.tscn")
+const Arena = preload("res://remake/office_arena.gd")
 const Layout = preload("res://tools/annex_layout.gd")
 const Actor = preload("res://remake/rumble_actor.gd")
 var failures := 0
@@ -119,6 +120,30 @@ func run() -> void:
 		"the next Morning Brief opens in the voted arena with enough desks")
 	check(game.arena.validate_navigation() and game.arena._stairs.size() == 4,
 		"The Atrium has four working stair approaches and connected combat spawns")
+	check(FileAccess.file_exists(Arena.ANNEX_LAYOUT_PATH), "the playable Atrium layout ships with the game")
+	var bundle: Dictionary = Arena.bundled_annex_layout()
+	check(not bundle.is_empty(), "the bundled Atrium layout loads and validates")
+	var shipped_fixtures: Array = bundle.get("fixtures", [])
+	var shipped_structure: Array = bundle.get("architecture", [])
+	check(Arena.annex_defaults().size() == shipped_fixtures.size()
+		and Arena.annex_architecture().size() == shipped_structure.size(),
+		"the arena defaults come from the bundled Atrium layout")
+	var expected_kinds: PackedStringArray = []
+	for entry: Dictionary in shipped_fixtures:
+		match entry.kind:
+			"workstation":
+				for kind in ["desk", "monitor", "keyboard", "chair"]:
+					expected_kinds.append(kind)
+			"combat_spawn", "filing_wall":
+				pass
+			_:
+				expected_kinds.append(str(entry.kind))
+	var built_kinds: PackedStringArray = []
+	for spawn: Dictionary in game.arena.pickup_spawns:
+		if spawn.kind != "ceiling_light":
+			built_kinds.append(str(spawn.kind))
+	check(built_kinds == expected_kinds,
+		"the multiplayer Atrium builds the bundled fixtures and pickup order")
 	var state: Dictionary = game._snapshot()
 	var snapshot: Dictionary = bytes_to_var(var_to_bytes(state))
 	check(snapshot.map == "annex" and snapshot.map_votes.is_empty()
@@ -140,11 +165,11 @@ func run() -> void:
 	workshop._toggle_floor()
 	click_plan_at(workshop, Vector2(0, 0))
 	check(workshop._layout.size() == initial_fixtures + 1, "the mezzanine editor rejects the open atrium")
-	click_plan_at(workshop, Vector2(-7, -11))
+	click_plan_at(workshop, Vector2(-2, -10))
 	check(workshop._layout.size() == initial_fixtures + 2 and workshop._on_floor(workshop._layout.back().position),
 		"a mezzanine click adds a visible fixture at the gallery height")
 	await process_frame
-	click_plan_at(workshop, Vector2(-7, -11))
+	click_plan_at(workshop, Vector2(-2, -10))
 	check(workshop._layout.size() == initial_fixtures + 2 and workshop._selected == initial_fixtures + 1,
 		"clicking a mezzanine fixture selects it instead of placing a duplicate")
 	workshop._fresh_layout()
@@ -205,7 +230,7 @@ func run() -> void:
 			"the atrium has a route into %s" % arena.room_name(room))
 	var jumper := Actor.new()
 	root.add_child(jumper)
-	jumper.reset_at(Vector3(-11.8, 3.6, -4))
+	jumper.reset_at(Vector3(-11.5, 3.6, -4))
 	for i in range(20):
 		jumper.simulate(1.0 / 60.0, {})
 		await physics_frame

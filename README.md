@@ -189,7 +189,7 @@ connecting its saved data to the runtime map and multiplayer selection systems.
 
 ### The Atrium Blockout Workshop
 
-Open `tools/AnnexWorkshop.tscn` and run the current scene in Godot, or run `godot --path . res://tools/AnnexWorkshop.tscn`. The workshop is a local authoring tool; multiplayer matches never load it. When a saved layout exists, the workshop opens it, otherwise it starts from the current Atrium design.
+Open `tools/AnnexWorkshop.tscn` and run the current scene in Godot, or run `godot --path . res://tools/AnnexWorkshop.tscn`. The workshop is a local authoring tool; multiplayer matches never load it. When a saved layout exists, the workshop opens it, otherwise it starts from the current Atrium design. Matches build The Atrium from the bundled `remake/annex_layout.cfg`, which ships in exports so hosts, clients, and dedicated servers get identical fixtures and pickup order.
 
 The overhead plan shows walls, doors, stairs, and half-walls. Select a prop type and click an open spot to place it on the half-metre grid. Drag markers to move them, or use **Rotate** and **Delete** on the selection. **Level** switches between the ground floor and the mezzanine decks. **Fresh Layout** restores the current Atrium design without touching your saved file, and **Reset to Saved** returns to the layout that was loaded when the workshop opened. **Save Layout** writes `user://annex_layout.cfg`; **Save As** writes a different file so the original layout is never overwritten. **Validate** rebuilds the map and reports fixture overlaps, structure collisions, blocked combat routes, and broken stair chains.
 
