@@ -45,6 +45,8 @@ Empty-handed employees can hold Interact while aiming at another employee within
 
 Firing or shoving ends the actor's protection. Damage does not hurt its current attacker. Spawns use capsule clearance and prefer separation from living opponents, penalizing nearby exposed positions. Round reset clears projectiles, drops, scores, deaths, cooldowns, and pending supply returns, then restores supplies, health, and chair loadouts.
 
+The unkillable, non-combatant **Floor Manager** patrols during regulation and overtime, sweeping up settled dropped furniture and disarmed projectile debris. Objective items and reserved power tools remain available. The manager is server-owned and replicated, but does not occupy an employee slot.
+
 Live standings and recap show names, scores, and deaths. The recap includes the employee award and Leave/Settings controls. The next round starts automatically. Display ordering uses score, then fewer deaths and name, but tied top scores still count as a draw, not a death-count tiebreak victory.
 
 ## Killstreaks And Minimap
@@ -88,7 +90,7 @@ Face the CRT and press Interact to use its screen; Esc or controller B returns t
 
 **Personnel File** offers **Dress Code** and **Desk Décor** during Morning Brief. Players can also edit their outfit from **Appearance** on the main menu. The game saves cosmetic selections locally and shows them to other players. All prototype choices are available; cosmetics do not change collision, damage, or pickup positions.
 
-**Map Vote** shows live counts for the other arenas, **Stay Here** (another round on this arena), and **Random**. Select a tile to vote, select a different tile to switch, or select the same tile again to retract. With no votes, the server chooses a random map; ties are resolved randomly among the leading choices. The winner takes effect at the next Morning Brief. Protocol 33 requires matching client and server builds.
+**Map Vote** shows live counts for the other arenas, **Stay Here** (another round on this arena), and **Random**. Select a tile to vote, select a different tile to switch, or select the same tile again to retract. With no votes, the server chooses a random map; ties are resolved randomly among the leading choices. The winner takes effect at the next Morning Brief. Protocol 34 requires matching client and server builds.
 
 **Doris's Junk Yard** (`--junkyard` to start there): after 42 seconds of combat, or halfway through a shorter round, Doris announces a crane key at the dispatch trailer. Interact to take it and again at the yellow crane to unlock the cab. A knocked-out carrier drops the key. Steer left/right to swing, forward/back to extend or retract, and tap Attack to lift or release a nearby wreck or bundle of beams. A swinging magnet, its load, and flying scrap can all hit opponents. Interact exits the cab. Thrown supplies wear the crane down; a direct RPG hit wrecks it until the next round.
 

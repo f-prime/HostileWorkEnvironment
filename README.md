@@ -10,7 +10,7 @@ Aim at a book spine and press **Interact** (E by default) to pull out that book.
 Aim at the shelf frame to carry and throw the case with its remaining books.
 Cubicle panels, stall doors and partitions, counters, framed charts,
 outlets, mirrors, and light fixtures use the same grab and throw controls.
-Clients and dedicated servers must use the same protocol; the current protocol is 32.
+Clients and dedicated servers must use the same protocol; the current protocol is 34.
 
 Both floors use the ground-floor **02 / Accounts** workstation as their visual reference.
 [Tour the cubicles, conference room, café, washroom, lounge, and Design office](docs/office-art/arena-tour.jpg).
@@ -80,6 +80,7 @@ On the host, use `readlink /opt/hwe/current` to see the deployed revision, `jour
 - Every throw detaches the next authored piece at its actual physical source pose with inherited point velocity. Left-click to throw one piece immediately; click repeatedly to empty the object. Hold right mouse and release for a charged throw (full power at half a second). Full-size rigid-body projectiles tumble, bounce, and remain as recoverable, disarmed debris when resting, with a 25-second lifetime.
 - Grab office furnishings and landscaping from 438 authored assemblies. Your hands and carried items stop you from walking into walls or furniture and stay visible on contact. You can run over spent debris and still pick it up. Dropping releases the same object under gravity when there is room.
 - Shove nearby rivals at close range.
+- The unkillable Floor Manager patrols during rounds and sweeps up settled dropped furniture and disarmed debris, leaving objectives and reserved power tools available.
 - The circular top-right minimap shows the current floor's authored walls, partitions, and large furnishings, plus your facing and any security-camera pings.
 - Consecutive KOs bank server-authoritative rewards at 3, 6, 9, and 12 kills: Paperwork Airstrike, Security Camera Access, Human Resource Firing, and the M16 Active Shooter. A KO resets the victim's streak.
 - Banked rewards fill icons in the bottom-right ability bar. `F` activates the highest banked reward first, so a later 6-kill reward must be used before an earlier 3-kill reward; left mouse still detonates a plane in flight.
@@ -213,7 +214,7 @@ Loose furnishings use compound rigid-body collision; toilet lids, fridge doors, 
 
 The limits are 64 flying/debris pieces and 32 runtime pickup assemblies, including held starters and space reserved for roof objectives and crash wreckage. Ordinary runtime pickups expire only when unheld, sleeping, and past their 60-second deadline. Originals restock only when unavailable, at a clear home pose; blocked returns retry after two seconds. Global restocks skip existing active assemblies rather than repairing them.
 
-Protocol 32 requires matching map layouts and pickup IDs on the client and server. The match state includes map selection, live Morning Brief ballots, and cosmetic profiles. Clients interpolate frozen replicas, including orientations, with replicated velocities, sleep, and articulated-body state. Snapshots carry per-actor killstreak stacks, active plane poses, minions, and roof access state; camera pings use reliable targeted RPCs. Player/combat snapshots target 20 Hz on unreliable channel 3, bounded to 262144 decoded bytes and 64 datagrams per frame. Data fragments are 960 bytes; an optional 962-byte XOR parity datagram recovers one lost fragment without retransmission. Authored furniture is sent in independent compressed batches so stale or lost batches do not stall player motion. Local aim is immediate, but movement waits for server state.
+Protocol 34 requires matching map layouts and pickup IDs on the client and server. The match state includes map selection, live Morning Brief ballots, and cosmetic profiles. Clients interpolate frozen replicas, including orientations, with replicated velocities, sleep, and articulated-body state. Snapshots carry per-actor killstreak stacks, active plane poses, minions, the Floor Manager, and roof access state; camera pings use reliable targeted RPCs. Player/combat snapshots target 20 Hz on unreliable channel 3, bounded to 262144 decoded bytes and 64 datagrams per frame. Data fragments are 960 bytes; an optional 962-byte XOR parity datagram recovers one lost fragment without retransmission. Authored furniture is sent in independent compressed batches so stale or lost batches do not stall player motion. Local aim is immediate, but movement waits for server state.
 
 Active-ragdoll balance/locomotion, furniture mass and joint tuning, and fast rotating/thin-body CCD and contact-query edge cases remain risks. There is no rollback, lag compensation, replay, progression, matchmaking, or relay. Bot skill is randomized, not user-selected.
 
