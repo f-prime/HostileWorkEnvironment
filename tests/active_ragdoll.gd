@@ -47,6 +47,7 @@ func run() -> void:
 	check(state.size() == 11 and actor.collision_rids().size() == 11, "11 collidable rigid limbs")
 	await frames(3, {"move": Vector2.RIGHT})
 	check(actor.velocity.x > 3.5, "walk picks up speed within three ticks")
+	check(actor._rig.gait_speed < actor.velocity.x, "gait eases into a sudden speed change")
 	await frames(27, {"move": Vector2.RIGHT})
 	var release_x := actor.position.x
 	await frames(4)
@@ -56,6 +57,7 @@ func run() -> void:
 	check(actor.velocity.x > 2.0, "counter-strafe reverses walking direction within four ticks")
 	await frames(150, {"move": Vector2(1, 0), "sprint": true})
 	check(actor.global_position.x > 10.0, "move beyond 10m")
+	check(Vector2(actor.velocity.x, actor.velocity.z).length() <= Actor.RUN_SPEED + 0.5, "sprint settles near the shared speed limit")
 	release_x = actor.position.x
 	await frames(5)
 	check(absf(actor.velocity.x) < 0.3 and actor.position.x - release_x < 0.26, "sprint stops within five ticks on release")

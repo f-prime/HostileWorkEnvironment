@@ -4,12 +4,12 @@ extends Node3D
 
 const WeaponCatalog = preload("res://remake/weapon_catalog.gd")
 const Personnel = preload("res://remake/personnel.gd")
-const WALK_SPEED := 5.2
-const RUN_SPEED := 8.2
+const ActiveRagdoll = preload("res://remake/active_ragdoll.gd")
+const WALK_SPEED := 4.8
+const RUN_SPEED := ActiveRagdoll.RUN_SPEED
 const VIEW_INPUT_LIMIT := 12
 const VIEW_STALE_SECONDS := 0.25
 const MAX_VIEW_LEAD := 0.95
-const ActiveRagdoll = preload("res://remake/active_ragdoll.gd")
 const PUNCH_DURATION := 0.24
 const PUNCH_EXTENSION_TIME := 0.10
 const PUNCH_ARM_LENGTH := 0.52
@@ -131,6 +131,7 @@ var _action_duration: float = 0.38
 var _charge_elapsed: float = 0.0
 var _charge_pose: float = 0.0
 var _impact: float = 0.0
+var _camera_gait_speed := 0.0
 var _launcher_kick := 0.0
 var _jump_held: bool = false
 var _settings_clock: float = 0.0
@@ -714,8 +715,10 @@ func _process(delta: float) -> void:
 	_action_left = maxf(0.0, _action_left - delta)
 	_impact = move_toward(_impact, 0.0, delta * 3.5)
 	var speed := Vector2(velocity.x, velocity.z).length()
-	_phase = fposmod(_phase + delta * (3.0 + speed * 1.7), TAU)
-	var stride := clampf(speed / RUN_SPEED, 0.0, 1.0)
+	var gait_target := speed if health > 0.0 and motor_enabled else 0.0
+	_camera_gait_speed = lerpf(_camera_gait_speed, gait_target, 1.0 - exp(-delta * ActiveRagdoll.GAIT_RESPONSE))
+	_phase = fposmod(_phase + delta * ActiveRagdoll.gait_rate(_camera_gait_speed), TAU)
+	var stride := clampf(_camera_gait_speed / RUN_SPEED, 0.0, 1.0)
 	var wave := sin(_phase) * stride
 	var action := sin((1.0 - _action_left / _action_duration) * PI) if _action_left > 0.0 else 0.0
 	# Metadata is authoritative when present; charge events also work before main wires it.
@@ -786,7 +789,7 @@ func _process(delta: float) -> void:
 	# Feedback never modifies authoritative aim, and settles to the exact aim pose.
 	camera.rotation = Vector3(aim_pitch + _launcher_kick * motion, aim_yaw, sin(_impact * 15.0) * _impact * 0.025 * motion)
 	_launcher_kick = move_toward(_launcher_kick, 0.0, delta * 0.45)
-	camera.fov = lerpf(camera.fov, clampf(_base_fov + maxf(speed - WALK_SPEED, 0.0) * 1.1 * motion, 60.0, 120.0), 1.0 - exp(-delta * 8.0))
+	camera.fov = lerpf(camera.fov, clampf(_base_fov + maxf(_camera_gait_speed - WALK_SPEED, 0.0) * 1.1 * motion, 60.0, 120.0), 1.0 - exp(-delta * 8.0))
 	_view.position = Vector3(wave * 0.012, absf(cos(_phase)) * stride * 0.012, _impact * 0.045) * motion
 	_view.rotation = Vector3(0.0, 0.0, wave * 0.015 * motion)
 	# Keep readable held poses with reduced motion, without shake or camera aim changes.

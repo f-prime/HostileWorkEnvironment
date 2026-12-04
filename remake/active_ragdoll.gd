@@ -3,9 +3,9 @@ extends Node3D
 
 const PELVIS_HEIGHT := 0.80
 # Ground traction in m/s². Counter-strafing bites harder than a normal start.
-const GROUND_ACCEL := 115.0
-const GROUND_BRAKE := 190.0
-const COUNTER_STRAFE := 230.0
+const GROUND_ACCEL := 85.0
+const GROUND_BRAKE := 150.0
+const COUNTER_STRAFE := 180.0
 const WALKABLE_NORMAL_Y := 0.62
 const STEP_CLEARANCE := 0.46
 ## Snappy jump: a quick rise and a firmer fall, with stored presses and a short
@@ -15,6 +15,10 @@ const EXTRA_JUMP_GRAVITY := 17.5
 const EXTRA_DESCENT_GRAVITY := 24.0
 const JUMP_BUFFER := 0.12
 const COYOTE_TIME := 0.10
+const RUN_SPEED := 7.2
+const GAIT_RESPONSE := 12.0
+const GAIT_BASE_RATE := 2.9
+const GAIT_RATE_PER_SPEED := 1.55
 var bodies: Array[RigidBody3D] = []
 var rest: Array[Vector3] = []
 var targets: Array = []
@@ -27,6 +31,7 @@ var grounded := false
 var held_pickup: RumblePickup
 var stagger := 0.0
 var phase := 0.0
+var gait_speed := 0.0
 var jump_lock := 0.0
 var jump_buffer := 0.0
 var coyote := 0.0
@@ -178,6 +183,7 @@ func teleport(feet: Vector3, yaw: float) -> void:
 	jump_buffer = 0.0
 	coyote = 0.0
 	in_jump = false
+	gait_speed = 0.0
 	grounded = false
 
 
@@ -238,6 +244,10 @@ static func ground_velocity(horizontal: Vector3, wish: Vector3, delta: float) ->
 	elif wish.dot(horizontal) < 0.0:
 		traction = COUNTER_STRAFE
 	return horizontal.move_toward(wish, traction * delta)
+
+
+static func gait_rate(speed: float) -> float:
+	return GAIT_BASE_RATE + speed * GAIT_RATE_PER_SPEED
 
 
 func slide_motion(pelvis_position: Vector3, motion: Vector3, excluded: Array[RID], yaw := 0.0, pitch := 0.0) -> Vector3:
@@ -351,6 +361,7 @@ func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, rid
 		coyote = COYOTE_TIME if grounded else maxf(0.0, coyote - delta)
 	if not motors:
 		in_jump = false
+		gait_speed = lerpf(gait_speed, 0.0, 1.0 - exp(-delta * GAIT_RESPONSE))
 		return
 	var strength := 0.18 if stagger > 0.0 else 1.0
 	var support := 0.0
@@ -375,10 +386,12 @@ func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, rid
 		var motion := slide_motion(pelvis.global_position, velocity * delta, excluded, yaw, aim_pitch)
 		acceleration = (motion / delta - horizontal) / delta
 	var speed := horizontal.length()
+	gait_speed = lerpf(gait_speed, speed, 1.0 - exp(-delta * GAIT_RESPONSE))
 	var lift := support * strength
 	if in_jump:
 		lift -= EXTRA_JUMP_GRAVITY if pelvis.linear_velocity.y > 0.0 else EXTRA_DESCENT_GRAVITY
-	phase = fposmod(phase + delta * (3.0 + speed * 1.7), TAU)
+	phase = fposmod(phase + delta * gait_rate(gait_speed), TAU)
+	var stride := clampf(gait_speed / RUN_SPEED, 0.0, 1.0)
 	for i: int in bodies.size():
 		var body := bodies[i]
 		body.apply_central_force(body.mass * (acceleration + Vector3.UP * lift))
@@ -386,9 +399,9 @@ func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, rid
 		if riding:
 			pitch = -0.85 if i in [3, 4, 5, 6] else 0.0
 		elif i >= 7:
-			pitch = sin(phase + (PI if i >= 9 else 0.0)) * minf(speed / 8.2, 1.0) * 0.65
+			pitch = sin(phase + (PI if i >= 9 else 0.0)) * stride * 0.65
 		elif i >= 3:
-			pitch = -sin(phase + (PI if i >= 5 else 0.0)) * minf(speed / 8.2, 1.0) * 0.4
+			pitch = -sin(phase + (PI if i >= 5 else 0.0)) * stride * 0.4
 		var desired := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
 		var error := (desired * body.global_basis.inverse()).get_rotation_quaternion().normalized()
 		if error.w < 0.0:
