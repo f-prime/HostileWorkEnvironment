@@ -25,16 +25,30 @@ func run() -> void:
 	var splash_done := [false]
 	splash.finished.connect(func() -> void: splash_done[0] = true)
 	root.add_child(splash)
-	check(splash._art.texture == Splash.ART and splash._art.offset_bottom == -68,
-		"the studio image is loaded directly with a separate footer")
+	check(splash._art.texture == Splash.ART and splash._art.offset_bottom == 0,
+		"the studio image fills the available area without a footer")
 	splash._sequence.custom_step(1.0)
 	check(is_equal_approx(splash._art.modulate.a, 0.5), "the studio image fades in")
-	var skip := InputEventAction.new()
-	skip.action = "ui_accept"
-	skip.pressed = true
-	splash._input(skip)
-	check(splash_done[0], "accept skips the intro")
+	root.push_input(InputEventMouseMotion.new(), true)
+	check(not splash_done[0], "mouse movement leaves the intro playing")
+	splash._sequence.custom_step(10.0)
+	check(splash_done[0], "the intro finishes automatically")
 	await process_frame
+	var key := InputEventKey.new()
+	key.keycode = KEY_Q
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_RIGHT
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_RIGHT_SHOULDER
+	for event in [key, click, pad, InputEventScreenTouch.new()]:
+		splash = Splash.new()
+		root.add_child(splash)
+		root.push_input(event, true)
+		check(not splash.is_queued_for_deletion(), "%s release leaves the intro playing" % event.get_class())
+		event.pressed = true
+		root.push_input(event, true)
+		check(splash.is_queued_for_deletion() and root.is_input_handled(), "%s skips the intro" % event.get_class())
+		await process_frame
 	var game = Game.instantiate()
 	root.add_child(game)
 	await physics_frame
