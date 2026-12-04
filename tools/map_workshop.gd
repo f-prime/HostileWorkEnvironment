@@ -12,6 +12,42 @@ const EXCLUDED_KINDS := [
 	"felled_tree", "leaf_blower", "smoke_grenade", "explosive_grenade",
 ]
 
+
+class PaletteDragButton extends Button:
+	var item_kind := ""
+
+	func _get_drag_data(_position: Vector2) -> Variant:
+		var preview := Label.new()
+		preview.text = text
+		set_drag_preview(preview)
+		return {"kind": item_kind}
+
+
+class MapPlan extends Control:
+	var editor: Node
+
+	func _draw() -> void:
+		if is_instance_valid(editor):
+			editor.call("_draw_plan")
+
+	func _can_drop_data(_position: Vector2, data: Variant) -> bool:
+		return data is Dictionary and data.has("kind")
+
+	func _drop_data(position: Vector2, data: Variant) -> void:
+		var kind := str(data.get("kind", ""))
+		editor.call("_place_kind_at", kind, editor.call("_position_on_plan", position), false)
+
+
+class PreviewDropContainer extends SubViewportContainer:
+	var editor: Node
+
+	func _can_drop_data(_position: Vector2, data: Variant) -> bool:
+		return data is Dictionary and data.has("kind")
+
+	func _drop_data(position: Vector2, data: Variant) -> void:
+		editor.call("_place_kind_in_preview", str(data.get("kind", "")), position)
+
+
 var _map_name := "New Map"
 var _map_size := Vector2(32.0, 24.0)
 var _floor_index := 0
@@ -27,8 +63,10 @@ var _current_path := DEFAULT_SAVE_PATH
 var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
 var _restoring_state := false
+var _preview_dirty := true
+var _preview_elapsed := 0.0
 
-var _plan := Control.new()
+var _plan := MapPlan.new()
 var _sidebar := PanelContainer.new()
 var _hint := Label.new()
 var _status := Label.new()
@@ -36,9 +74,10 @@ var _name_field := LineEdit.new()
 var _width_field := SpinBox.new()
 var _depth_field := SpinBox.new()
 var _palette_picker := OptionButton.new()
+var _drag_source := PaletteDragButton.new()
 var _floor_picker := OptionButton.new()
 var _preview_button := Button.new()
-var _preview_container := SubViewportContainer.new()
+var _preview_container := PreviewDropContainer.new()
 var _preview_viewport := SubViewport.new()
 var _preview_world := Node3D.new()
 var _save_dialog: FileDialog
@@ -59,16 +98,28 @@ func _create_interface() -> void:
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
 
-	_plan.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_plan.editor = self
+	_plan.anchor_right = 0.5
+	_plan.anchor_bottom = 1.0
+	_plan.offset_left = SIDEBAR_WIDTH + 8.0
+	_plan.offset_top = 12.0
+	_plan.offset_right = -4.0
+	_plan.offset_bottom = -12.0
 	_plan.mouse_filter = Control.MOUSE_FILTER_STOP
 	_plan.gui_input.connect(_on_plan_input)
 	_plan.resized.connect(_plan.queue_redraw)
 	overlay.add_child(_plan)
 
-	_preview_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_preview_container.editor = self
+	_preview_container.anchor_left = 0.5
+	_preview_container.anchor_right = 1.0
+	_preview_container.anchor_bottom = 1.0
+	_preview_container.offset_left = 4.0
+	_preview_container.offset_top = 12.0
+	_preview_container.offset_right = -12.0
+	_preview_container.offset_bottom = -12.0
 	_preview_container.mouse_filter = Control.MOUSE_FILTER_STOP
 	_preview_container.stretch = true
-	_preview_container.visible = false
 	_preview_viewport.size = Vector2i(1280, 720)
 	_preview_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_preview_viewport.world_3d = World3D.new()
@@ -99,7 +150,7 @@ func _create_interface() -> void:
 	title.text = "Map Editor"
 	title.add_theme_font_size_override("font_size", 22)
 	content.add_child(title)
-	_hint.text = "1. Choose an item. 2. Click the map to place it. Drag a marker to move it. Select a marker before using Rotate or Delete. Items snap to a 0.5 m grid."
+	_hint.text = "Choose an item, then drag it onto the plan or live 3D view. You can also click the plan to place it. Drag a plan marker to move it; items snap to a 0.5 m grid."
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(_hint)
 	content.add_child(HSeparator.new())
@@ -142,6 +193,9 @@ func _create_interface() -> void:
 	content.add_child(_label("Item to place"))
 	_build_palette()
 	content.add_child(_palette_picker)
+	_palette_picker.item_selected.connect(_update_drag_source)
+	_update_drag_source(_palette_picker.selected)
+	content.add_child(_drag_source)
 	var edit_row := HBoxContainer.new()
 	_add_button(edit_row, "Rotate", _rotate_selection)
 	_add_button(edit_row, "Delete", _delete_selection)
@@ -152,7 +206,8 @@ func _create_interface() -> void:
 	content.add_child(history_row)
 	content.add_child(HSeparator.new())
 	_add_section(content, "PREVIEW AND SAVE")
-	_preview_button.text = "3D Preview"
+	content.add_child(_label("The 3D view updates as you edit."))
+	_preview_button.text = "Expand 3D Preview"
 	_preview_button.pressed.connect(_toggle_preview)
 	content.add_child(_preview_button)
 	_add_button(content, "Validate Map", _validate_map)
@@ -210,6 +265,13 @@ func _build_palette() -> void:
 	_palette_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
+func _update_drag_source(index: int) -> void:
+	if index < 0 or index >= _palette.size():
+		return
+	_drag_source.item_kind = _palette[index]
+	_drag_source.text = "Drag %s into the map" % _display_name(_drag_source.item_kind)
+
+
 func _create_file_dialogs(parent: Node) -> void:
 	var map_directory := OS.get_user_data_dir().path_join("custom_maps")
 	DirAccess.make_dir_recursive_absolute(map_directory)
@@ -231,16 +293,12 @@ func _create_file_dialogs(parent: Node) -> void:
 
 
 func _map_scale() -> float:
-	var usable := _plan.size - Vector2(SIDEBAR_WIDTH + 48.0, 48.0)
+	var usable := _plan.size - Vector2(32.0, 32.0)
 	return maxf(1.0, minf(usable.x / _map_size.x, usable.y / _map_size.y))
 
 
 func _map_point(point: Vector2) -> Vector2:
-	var left := SIDEBAR_WIDTH + 24.0
-	var top := 24.0
-	var work_area := _plan.size - Vector2(left + 24.0, top + 24.0)
-	var center := Vector2(left, top) + work_area * 0.5
-	return center + point * _map_scale()
+	return _plan.size * 0.5 + point * _map_scale()
 
 
 func _draw_plan() -> void:
@@ -348,6 +406,13 @@ func _select_or_place(point: Vector2) -> void:
 		_status.text = "Place items inside the map boundary."
 		return
 	var kind := _palette[_palette_picker.selected]
+	_place_kind_at(kind, position, true)
+
+
+func _place_kind_at(kind: String, position: Vector3, start_drag := false) -> void:
+	if kind not in _palette or not _inside_map(position):
+		_status.text = "Place items inside the map boundary."
+		return
 	if kind in ["wall", "rail", "door", "stair"]:
 		var size := Vector3(3.0, 3.2, 0.18)
 		if kind == "rail":
@@ -375,10 +440,27 @@ func _select_or_place(point: Vector2) -> void:
 		})
 		_selected_object = _objects.size() - 1
 		_selected_structure = -1
-	_dragging = true
+	_dragging = start_drag
 	_drag_changed = true
 	_refresh_status()
-	_plan.queue_redraw()
+	_redraw_map()
+
+
+func _place_kind_in_preview(kind: String, point: Vector2) -> void:
+	var camera := _preview_viewport.get_camera_3d()
+	if camera == null or _preview_container.size.x <= 0.0 or _preview_container.size.y <= 0.0:
+		return
+	var view_point := point * Vector2(_preview_viewport.size) / _preview_container.size
+	var origin := camera.project_ray_origin(view_point)
+	var direction := camera.project_ray_normal(view_point)
+	if absf(direction.y) < 0.0001:
+		_status.text = "Drop closer to the middle of the 3D view."
+		return
+	var distance := (_floor_y() - origin.y) / direction.y
+	if distance < 0.0:
+		return
+	var hit := origin + direction * distance
+	_place_kind_at(kind, Vector3(snappedf(hit.x, GRID), _floor_y(), snappedf(hit.z, GRID)))
 
 
 func _object_at(point: Vector2) -> int:
@@ -429,7 +511,7 @@ func _move_selection(at: Vector3) -> void:
 		var piece: Dictionary = _structure[_selected_structure]
 		var height: float = piece.size.y
 		piece.position = Vector3(at.x, _floor_y() + height * 0.5, at.z)
-	_plan.queue_redraw()
+	_redraw_map()
 
 
 func _inside_map(at: Vector3) -> bool:
@@ -451,7 +533,7 @@ func _set_floor(floor_index: int) -> void:
 	_selected_object = -1
 	_selected_structure = -1
 	_refresh_status()
-	_plan.queue_redraw()
+	_redraw_map()
 
 
 func _rotate_selection() -> void:
@@ -461,7 +543,7 @@ func _rotate_selection() -> void:
 	elif _selected_structure >= 0:
 		_record_undo()
 		_structure[_selected_structure].yaw = fposmod(float(_structure[_selected_structure].yaw) + PI / 2.0, TAU)
-	_plan.queue_redraw()
+	_redraw_map()
 
 
 func _delete_selection() -> void:
@@ -475,16 +557,37 @@ func _delete_selection() -> void:
 		_selected_structure = -1
 	_dragging = false
 	_refresh_status()
-	_plan.queue_redraw()
+	_redraw_map()
 
 
 func _toggle_preview() -> void:
 	_preview_visible = not _preview_visible
 	_plan.visible = not _preview_visible
-	_preview_container.visible = _preview_visible
-	_preview_button.text = "Back to Plan" if _preview_visible else "3D Preview"
 	if _preview_visible:
-		_rebuild_preview()
+		_preview_container.anchor_left = 0.0
+		_preview_container.offset_left = SIDEBAR_WIDTH + 8.0
+		_preview_button.text = "Back to Split View"
+	else:
+		_preview_container.anchor_left = 0.5
+		_preview_container.offset_left = 4.0
+		_preview_button.text = "Expand 3D Preview"
+	_preview_container.anchor_right = 1.0
+	_preview_container.anchor_bottom = 1.0
+	_preview_container.offset_top = 12.0
+	_preview_container.offset_right = -12.0
+	_preview_container.offset_bottom = -12.0
+	_redraw_map()
+
+
+func _process(delta: float) -> void:
+	if not _preview_dirty:
+		return
+	_preview_elapsed += delta
+	if _preview_elapsed < 0.08:
+		return
+	_preview_elapsed = 0.0
+	_preview_dirty = false
+	_rebuild_preview()
 
 
 func _rebuild_preview() -> void:
@@ -664,8 +767,7 @@ func _refresh_status() -> void:
 
 func _redraw_map() -> void:
 	_plan.queue_redraw()
-	if _preview_visible:
-		_rebuild_preview()
+	_preview_dirty = true
 
 
 func _display_name(kind: String) -> String:

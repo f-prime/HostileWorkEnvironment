@@ -11,11 +11,29 @@ func _run() -> void:
 	var editor: Node = load("res://tools/MapWorkshop.tscn").instantiate()
 	root.add_child(editor)
 	await process_frame
-	editor.call("_toggle_preview")
+	var plan: Control = editor.get("_plan")
+	var preview_container: Control = editor.get("_preview_container")
+	var starting_count: int = editor.get("_objects").size()
+	check(preview_container.visible, "3D preview stays visible while editing")
+	check(plan.call("_can_drop_data", Vector2.ZERO, {"kind": "chair"}),
+		"plan accepts a dragged palette item")
+	plan.call("_drop_data", plan.size * 0.5, {"kind": "chair"})
+	check(editor.get("_objects").size() == starting_count + 1,
+		"dropping on the plan creates an item")
+	editor.call("_rebuild_preview")
 	await process_frame
+	check(preview_container.call("_can_drop_data", Vector2.ZERO, {"kind": "chair"}),
+		"3D view accepts a dragged palette item")
+	preview_container.call("_drop_data", preview_container.size * 0.5, {"kind": "chair"})
+	check(editor.get("_objects").size() == starting_count + 2,
+		"dropping on the 3D view creates an item")
+	editor.call("_toggle_preview")
+	await create_timer(0.2).timeout
 	var preview: SubViewport = editor.get("_preview_viewport")
 	check(preview.get_camera_3d() != null, "3D preview creates an active camera")
-	check(editor.get("_preview_container").visible, "3D preview is shown")
+	check(not plan.visible, "expanded 3D preview hides the plan")
+	editor.call("_toggle_preview")
+	check(plan.visible, "split view returns to the plan")
 	editor.free()
 	print("MAP WORKSHOP PREVIEW: %s (%d failures)" % [
 		"PASS" if failures.is_empty() else "FAIL", failures.size()])
