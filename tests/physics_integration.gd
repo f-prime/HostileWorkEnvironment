@@ -95,12 +95,33 @@ func _run() -> void:
 		starter.reset_home(Transform3D(Basis.IDENTITY, Vector3(30, 50.05, 20)), starter.remaining_parts)
 	furniture_impact(actor)
 	await hold_and_fire(actor)
+	await remote_pickup(victim)
 	await obstructed_quick_throws(actor)
 	await desk_followup(actor)
 	await held_shield(actor)
 	await debris_and_damage(actor, victim)
 	await knockout(actor, victim)
 	await finish()
+
+
+func remote_pickup(actor: RumbleActor) -> void:
+	# Reproduce a server-side actor whose unused camera is still at spawn.
+	var old_camera := actor.camera.global_position
+	actor.camera.global_position = actor.global_position + Vector3.RIGHT * 12.0
+	var at := actor.global_position + Vector3.FORWARD * 2.0
+	var prop: RumblePickup = game._new_pickup("phone", Catalog.component_ids("phone"), Transform3D(Basis.IDENTITY, at))
+	var wall := box(at + Vector3.BACK + Vector3.UP, Vector3(5, 4, 0.15))
+	await physics_frame
+	await physics_frame
+	game.perform_action(actor.actor_id, "pickup", {"id": prop.pickup_id})
+	check(prop.holder_id == 0, "remote player cannot grab a phone through a wall")
+	wall.free()
+	await physics_frame
+	game.perform_action(actor.actor_id, "pickup", {"id": prop.pickup_id})
+	check(prop.holder_id == actor.actor_id, "remote player can grab a nearby phone away from the spawn camera")
+	game._release_hold(actor.actor_id)
+	game._remove_drop(prop.pickup_id)
+	actor.camera.global_position = old_camera
 
 
 func world_stability() -> void:
@@ -155,7 +176,7 @@ func hold_and_fire(actor: Node) -> void:
 	var identity: int = prop.get_instance_id()
 	var pose: Transform3D = prop.global_transform
 	game.perform_action(1, "pickup", {"id": prop.pickup_id})
-	if not check(game.held_bodies.get(1, -1) == prop.pickup_id, "pickup registers the actual rigid identity"):
+	if not check(game.held_bodies.get(1, -1) == prop.pickup_id, "pickup registers the actual rigid identity (eye=%s prop=%s available=%s holder=%s weapon=%s reachable=%s)" % [actor.interaction_eye(), prop.position, prop.available, prop.holder_id, actor.weapon_kind, game._can_reach_pickup(actor, prop)]):
 		return
 	check(prop.global_transform.is_equal_approx(pose), "pickup does not teleport")
 	check(prop.visible and prop.freeze and prop.holder_id == 1, "held pickup remains visible and gripped")

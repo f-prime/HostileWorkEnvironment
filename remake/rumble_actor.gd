@@ -286,6 +286,11 @@ func grapple_eye() -> Vector3:
 	return _rig.bodies[2].global_position + Vector3.UP * 0.05
 
 
+func interaction_eye() -> Vector3:
+	# Only the local player's camera follows the rig between teleports.
+	return camera.global_position if is_local else grapple_eye()
+
+
 func drive_grapple(target: RumbleActor, punching: bool = false) -> void:
 	var chest: RigidBody3D = target._rig.bodies[1]
 	var hand: RigidBody3D = _rig.bodies[6 if punching else 4]
@@ -761,9 +766,12 @@ func _process(delta: float) -> void:
 				eye = head.global_position + Vector3.UP * 0.05
 				_eye_snap = false
 			else:
-				eye = head.get_global_transform_interpolated().origin + Vector3.UP * 0.05
-				var follow := 32.0 if _rig.in_jump else 16.0
-				eye.y = lerpf(_camera_position.y, eye.y, 1.0 - exp(-delta * follow))
+				var rendered_eye := head.get_global_transform_interpolated().origin + Vector3.UP * 0.05
+				# Discard discontinuous interpolation samples from the top-level head.
+				if rendered_eye.distance_squared_to(eye) < 1.0:
+					eye = rendered_eye
+					var follow := 32.0 if _rig.in_jump else 16.0
+					eye.y = lerpf(_camera_position.y, eye.y, 1.0 - exp(-delta * follow))
 		else:
 			var blend := 1.0 - exp(-24.0 * delta)
 			if _can_predict_view():

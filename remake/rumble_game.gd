@@ -1504,7 +1504,7 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			var piece: RumbleProjectile = projectiles.get(int(payload.get("id", -1)))
 			if not _recoverable(piece) or actor.position.distance_to(piece.position) > PICKUP_REACH:
 				return
-			if not _line_clear(actor.camera.global_position, piece.global_position):
+			if not _line_clear(actor.interaction_eye(), piece.global_position):
 				return
 			if not _can_drop_held(actor):
 				return
@@ -1727,7 +1727,7 @@ func _action_notice(id: int, message: String) -> void:
 
 
 func _can_reach_pickup(actor: RumbleActor, prop: RumblePickup) -> bool:
-	var eye := actor.camera.global_position
+	var eye := actor.interaction_eye()
 	var bounds := Catalog.assembly_bounds(prop.kind, prop.remaining_parts)
 	var points: Array[Vector3] = [prop.nearest_point_to(eye), prop.interaction_point()]
 	if prop.kind.begins_with("yard_"):
@@ -1842,7 +1842,7 @@ func _actor_for(collider: Object) -> RumbleActor:
 
 
 func _aim_query(actor: RumbleActor, distance: float) -> Dictionary:
-	var origin := actor.camera.global_position
+	var origin := actor.interaction_eye()
 	var direction := actor.get_aim_direction()
 	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * distance, 1 | 2 | 4 | RumblePickup.HELD_SHIELD_LAYER)
 	query.exclude = actor.collision_rids()
