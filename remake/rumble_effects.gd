@@ -98,9 +98,12 @@ func blood_burst(at: Vector3) -> void:
 	var reduced := menu != null and bool(menu.get("reduced_motion"))
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = Color("ab1024")
-	paint.roughness = 0.86
-	var drop := BoxMesh.new()
-	drop.size = Vector3(0.058, 0.11, 0.058)
+	paint.roughness = 0.42
+	var drop := SphereMesh.new()
+	drop.radius = 0.047
+	drop.height = 0.14
+	drop.radial_segments = 6
+	drop.rings = 2
 	drop.material = paint
 	var spray := CPUParticles3D.new()
 	spray.mesh = drop
@@ -125,7 +128,7 @@ func blood_burst(at: Vector3) -> void:
 	spot.height = 0.006
 	spot.top_radius = 1
 	spot.bottom_radius = 1
-	spot.radial_segments = 4
+	spot.radial_segments = 9
 	spot.material = paint
 	var stains := Node3D.new()
 	add_child(stains)
@@ -154,10 +157,7 @@ func memo_blast(at: Vector3) -> void:
 	if menu and (menu.get("reduced_motion") or menu.get("reduced_flashes")):
 		return
 	var cloud := MeshInstance3D.new()
-	var puff := SphereMesh.new()
-	puff.radial_segments = 8
-	puff.rings = 3
-	cloud.mesh = puff
+	cloud.mesh = SphereMesh.new()
 	cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var paint := StandardMaterial3D.new()
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

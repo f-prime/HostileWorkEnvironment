@@ -405,7 +405,7 @@ static func make_component_model(kind: String, id: String, centered: bool = true
 	var center: Vector3 = data.bounds.get_center() if centered else Vector3.ZERO
 	for index in entry.geometry.size():
 		var descriptor: Dictionary = entry.geometry[index]
-		var art := descriptor if descriptor.material.emission_enabled else OfficeArt.finish(kind, id, data.material, descriptor, index)
+		var art := descriptor if FOOD.has(kind) or descriptor.material.emission_enabled else OfficeArt.finish(kind, id, data.material, descriptor, index)
 		var mesh := MeshInstance3D.new()
 		mesh.name = descriptor.name
 		mesh.mesh = art.mesh

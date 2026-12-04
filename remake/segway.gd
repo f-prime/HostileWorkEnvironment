@@ -9,7 +9,7 @@ var touching := {}
 func _ready() -> void:
 	position = HOME
 	var rubber := Color("#24262a")
-	var enamel := Color("#b26877")
+	var enamel := Color("#864555")
 	_box(Vector3(0, 0.15, 0), Vector3(0.7, 0.14, 0.51), enamel)
 	_box(Vector3(0, 0.22, 0), Vector3(0.62, 0.025, 0.44), rubber)
 	_box(Vector3(0, 0.72, -0.22), Vector3(0.065, 1.05, 0.065), Color("#b9c2bd"))
@@ -19,8 +19,6 @@ func _ready() -> void:
 		tire.top_radius = 0.22
 		tire.bottom_radius = 0.22
 		tire.height = 0.13
-		tire.radial_segments = 12
-		tire.rings = 0
 		var wheel := _part(tire, Vector3(side * 0.39, 0.22, 0), rubber)
 		wheel.rotation.z = PI / 2
 		_box(Vector3(side * 0.46, 0.22, 0), Vector3(0.02, 0.13, 0.13), enamel)

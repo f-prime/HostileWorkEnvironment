@@ -7,17 +7,16 @@ func _initialize() -> void:
 
 func render() -> void:
 	var view := SubViewport.new()
-	var rows := ceili(Catalog.kinds().size() / 5.0)
-	view.size = Vector2i(1400, rows * 200)
+	view.size = Vector2i(1400, 1000)
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(view)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = rows * 2.0
+	camera.size = 10.0
 	camera.position.z = 10
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color("494455")
+	environment.background_color = Color("343b3b")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color.WHITE
 	environment.ambient_light_energy = 0.75
@@ -30,7 +29,7 @@ func render() -> void:
 	for kind in Catalog.kinds():
 		var ids := Catalog.component_ids(kind)
 		var model := Catalog.make_model(kind)
-		var pos := Vector3((i%5-2)*2.8, rows-0.84-(i/5)*2.0, 0)
+		var pos := Vector3((i%5-2)*2.77, 4.16-(i/5)*2.0, 0)
 		var bounds := Catalog.assembly_bounds(kind, ids)
 		model.rotation_degrees = Vector3(-23, 151, 0)
 		var projected: AABB = model.transform * bounds
@@ -40,7 +39,7 @@ func render() -> void:
 		view.add_child(model)
 		var label := Label.new()
 		label.text = kind.replace("_", " ").to_upper()
-		label.position = Vector2((i%5)*280+17, (i/5)*200+165)
+		label.position = Vector2((i%5)*277+17, (i/5)*200+165)
 		view.add_child(label)
 		i += 1
 	await process_frame

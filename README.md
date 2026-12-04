@@ -13,15 +13,13 @@ outlets, mirrors, and light fixtures use the same grab and throw controls.
 Clients and dedicated servers need protocol 24 for this office layout.
 
 Both floors use the ground-floor **02 / Accounts** workstation as their visual reference.
-[See the employee and furnishings together](docs/office-art/accounts-team.jpg) or
-[compare the old and new finishes from the same camera](docs/office-art/accounts-comparison.jpg).
 [Tour the cubicles, conference room, café, washroom, lounge, and Design office](docs/office-art/arena-tour.jpg).
 Compare the [intact reference bay](docs/office-art/accounts-intact.png)
 with [both desk drawers removed](docs/office-art/accounts-dismantled.png) from
 the same player-height camera. Reproduce the pair using `tests/room_capture.gd -- --accounts`.
 
-[View the prop catalog](docs/office-art/furnishings.png). Broad matte surfaces,
-printed labels and stepped foliage echo the blocky employees. The same component geometry is
+[View the 23-model catalog](docs/office-art/furnishings.png). Each model uses original
+pixel textures and individually capped parts. The same component geometry is
 used on the floor, in hand, and in flight. Collision and removal order come from
 `remake/weapon_catalog.gd`; `remake/office_art.gd` builds the shared render meshes.
 

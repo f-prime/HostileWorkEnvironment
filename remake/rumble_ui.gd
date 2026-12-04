@@ -49,9 +49,6 @@ var _connect_buttons: Array[Button] = []
 var _cancel: Button
 var _hud: Control
 var _low_health_tint: ColorRect
-var _health_tint_opacity := 0.0
-var _damage_pulse_strength := 0.0
-var _damage_pulse_tween: Tween
 var _clock: Label
 var _score: Label
 var _phase: Label
@@ -177,7 +174,7 @@ class Reticle extends Control:
 			var side := damage_direction.orthogonal() * 11.0
 			for point: Vector2 in [base + side, base - side]:
 				draw_line(point, tip, Color("173c43"), 7.0, true)
-				draw_line(point, tip, Color("ff8070"), 4.0, true)
+				draw_line(point, tip, Color("f4ecd9"), 3.0, true)
 		if hit_left > 0.0:
 			var hit_color := color if quiet else (Color("ef8247") if lethal else color)
 			for direction: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
@@ -626,14 +623,13 @@ func _build_hud() -> void:
 	# Draw behind the HUD and share its visibility during gameplay.
 	_low_health_tint = ColorRect.new()
 	_low_health_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_low_health_tint.color = Color("89081900")
+	_low_health_tint.color = Color(0.64, 0.025, 0.045, 0.0)
 	var tint_material := ShaderMaterial.new()
 	tint_material.shader = preload("res://remake/low_health.gdshader")
 	_low_health_tint.material = tint_material
 	_low_health_tint.hide()
 	_hud.add_child(_low_health_tint)
 	_low_health_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_hud.hidden.connect(_clear_damage_pulse)
 	var top := _panel(_hud)
 	top.add_theme_stylebox_override("panel", _style(Color("302628df"), INK, 0))
 	_place(top, Vector2(0.5, 0), Vector2(0.5, 0), Vector4(-80, 12, 80, 12))
@@ -1172,21 +1168,20 @@ func update_hud(state: Dictionary) -> void:
 	var health_percent := clampf(float(state.get("health", 100.0)), 0.0, 100.0)
 	var health := int(health_percent)
 	var alive := bool(state.get("alive", health_percent > 0.0))
-	_health_tint_opacity = 0.0
+	var tint_opacity := 0.0
 	if alive:
 		if health_percent < 11.0:
-			_health_tint_opacity = 0.52
+			tint_opacity = 0.30
 		elif health_percent < 21.0:
-			_health_tint_opacity = 0.43
+			tint_opacity = 0.21
 		elif health_percent < 31.0:
-			_health_tint_opacity = 0.35
+			tint_opacity = 0.12
 		elif health_percent < 41.0:
-			_health_tint_opacity = 0.28
+			tint_opacity = 0.08
 		elif health_percent < 51.0:
-			_health_tint_opacity = 0.21
-	else:
-		_clear_damage_pulse()
-	_refresh_health_tint()
+			tint_opacity = 0.05
+	_low_health_tint.color.a = tint_opacity
+	_low_health_tint.visible = tint_opacity > 0.0
 	var protected := bool(state.get("protected", false))
 	var charge := clampf(float(state.get("charge", 0.0)), 0.0, 1.0)
 	var seconds := maxi(0, ceili(float(state.get("time", 0.0))))
@@ -1335,47 +1330,21 @@ func notify(text: String, kind: String = "info") -> void:
 	set_process(true)
 
 
-func _reduced_flashes() -> bool:
-	var menu := get_tree().get_first_node_in_group("session_menu")
-	return menu != null and bool(menu.get("reduced_flashes"))
-
-
 func hit_feedback(lethal: bool) -> void:
-	if _hud.visible:
-		_crosshair.hit(lethal, _reduced_flashes())
+	if not _hud.visible:
+		return
+	var reduced := false
+	var menu := get_tree().get_first_node_in_group("session_menu")
+	if menu != null:
+		reduced = bool(menu.get("reduced_flashes"))
+	_crosshair.hit(lethal, reduced)
 
 
 ## Direction toward the damage source in screen space: +X right, +Y down.
 ## Main projects the source into camera-relative screen space before calling.
 func damage_feedback(direction: Vector2) -> void:
-	if not _hud.visible or not _crosshair.visible:
-		return
-	_crosshair.damage(direction)
-	if _reduced_flashes():
-		return
-	if _damage_pulse_tween != null:
-		_damage_pulse_tween.kill()
-	_set_damage_pulse_strength(1.0)
-	_damage_pulse_tween = create_tween()
-	_damage_pulse_tween.tween_method(_set_damage_pulse_strength, 1.0, 0.0, 0.4)
-
-
-func _set_damage_pulse_strength(strength: float) -> void:
-	_damage_pulse_strength = strength
-	_refresh_health_tint()
-
-
-func _clear_damage_pulse() -> void:
-	if _damage_pulse_tween != null:
-		_damage_pulse_tween.kill()
-		_damage_pulse_tween = null
-		_set_damage_pulse_strength(0.0)
-
-
-func _refresh_health_tint() -> void:
-	var opacity := lerpf(_health_tint_opacity, 0.74, _damage_pulse_strength)
-	_low_health_tint.color.a = opacity
-	_low_health_tint.visible = opacity > 0.0
+	if _hud.visible and _crosshair.visible:
+		_crosshair.damage(direction)
 
 
 func _clear_notices() -> void:

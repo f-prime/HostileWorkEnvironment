@@ -2870,11 +2870,9 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 			if who == multiplayer.get_unique_id():
 				ui.hit_feedback(kind == "ko")
 			if victim == multiplayer.get_unique_id():
-				var damage_direction := Vector2.ZERO
 				if target and actor:
 					var local_direction := Basis(Vector3.UP, target.aim_yaw).inverse() * (actor.position - target.position)
-					damage_direction = Vector2(local_direction.x, local_direction.z)
-				ui.damage_feedback(damage_direction)
+					ui.damage_feedback(Vector2(local_direction.x, local_direction.z))
 				ui.notify("You were reassigned by %s" % actor.nickname if kind == "ko" and actor else "Incoming complaint!", "damage")
 
 
