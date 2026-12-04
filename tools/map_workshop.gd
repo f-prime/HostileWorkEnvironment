@@ -6,6 +6,7 @@ const GRID := 0.5
 const FLOOR_HEIGHT := 3.6
 const FLOOR_COUNT := 3
 const DEFAULT_SAVE_PATH := "user://custom_maps/new_map.cfg"
+const SIDEBAR_WIDTH := 320.0
 const EXCLUDED_KINDS := [
 	"helicopter_key", "cuck_chair", "helicopter_wreck", "rpg", "chainsaw",
 	"felled_tree", "leaf_blower", "smoke_grenade", "explosive_grenade",
@@ -28,13 +29,14 @@ var _redo: Array[Dictionary] = []
 var _restoring_state := false
 
 var _plan := Control.new()
-var _toolbar := VBoxContainer.new()
+var _sidebar := PanelContainer.new()
+var _hint := Label.new()
 var _status := Label.new()
 var _name_field := LineEdit.new()
 var _width_field := SpinBox.new()
 var _depth_field := SpinBox.new()
 var _palette_picker := OptionButton.new()
-var _floor_button := Button.new()
+var _floor_picker := OptionButton.new()
 var _preview_button := Button.new()
 var _preview_container := SubViewportContainer.new()
 var _preview_viewport := SubViewport.new()
@@ -74,64 +76,103 @@ func _create_interface() -> void:
 	_preview_container.add_child(_preview_viewport)
 	overlay.add_child(_preview_container)
 
-	_toolbar.position = Vector2(12, 12)
-	_toolbar.add_theme_constant_override("separation", 5)
-	overlay.add_child(_toolbar)
-
+	_sidebar.anchor_bottom = 1.0
+	_sidebar.offset_left = 12.0
+	_sidebar.offset_top = 12.0
+	_sidebar.offset_right = SIDEBAR_WIDTH
+	_sidebar.offset_bottom = -12.0
+	_sidebar.custom_minimum_size.x = SIDEBAR_WIDTH - 12.0
+	overlay.add_child(_sidebar)
+	var margins := MarginContainer.new()
+	for side in ["left", "top", "right", "bottom"]:
+		margins.add_theme_constant_override("margin_" + side, 12)
+	_sidebar.add_child(margins)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	margins.add_child(scroll)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 8)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(content)
 	var title := Label.new()
-	title.text = "CUSTOM MAP WORKSHOP"
-	title.add_theme_font_size_override("font_size", 20)
-	_toolbar.add_child(title)
-
-	var map_row := HBoxContainer.new()
-	_toolbar.add_child(map_row)
+	title.text = "Map Editor"
+	title.add_theme_font_size_override("font_size", 22)
+	content.add_child(title)
+	_hint.text = "1. Choose an item. 2. Click the map to place it. Drag a marker to move it. Select a marker before using Rotate or Delete. Items snap to a 0.5 m grid."
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(_hint)
+	content.add_child(HSeparator.new())
+	_add_section(content, "MAP SETUP")
+	content.add_child(_label("Map name"))
 	_name_field.text = _map_name
-	_name_field.custom_minimum_size.x = 170
+	_name_field.placeholder_text = "Enter a map name"
 	_name_field.text_changed.connect(func(value: String) -> void:
 		_map_name = value.strip_edges()
 		_refresh_status())
-	map_row.add_child(_name_field)
-	map_row.add_child(_label("Width"))
+	content.add_child(_name_field)
+	content.add_child(_label("Map size (metres)"))
+	var size_row := HBoxContainer.new()
 	_configure_dimension_field(_width_field, _map_size.x)
 	_width_field.value_changed.connect(func(value: float) -> void:
 		if not _restoring_state and not is_equal_approx(_map_size.x, value):
 			_record_undo()
 		_map_size.x = value
 		_redraw_map())
-	map_row.add_child(_width_field)
-	map_row.add_child(_label("Depth"))
+	size_row.add_child(_label("Width"))
+	size_row.add_child(_width_field)
 	_configure_dimension_field(_depth_field, _map_size.y)
 	_depth_field.value_changed.connect(func(value: float) -> void:
 		if not _restoring_state and not is_equal_approx(_map_size.y, value):
 			_record_undo()
 		_map_size.y = value
 		_redraw_map())
-	map_row.add_child(_depth_field)
-
-	var edit_row := HBoxContainer.new()
-	_toolbar.add_child(edit_row)
+	size_row.add_child(_label("Depth"))
+	size_row.add_child(_depth_field)
+	content.add_child(size_row)
+	content.add_child(_label("Floor to edit"))
+	_floor_picker.add_item("Level 1 - Ground")
+	_floor_picker.add_item("Level 2")
+	_floor_picker.add_item("Level 3")
+	_floor_picker.select(0)
+	_floor_picker.item_selected.connect(_set_floor)
+	content.add_child(_floor_picker)
+	content.add_child(HSeparator.new())
+	_add_section(content, "PLACE AND EDIT")
+	content.add_child(_label("Item to place"))
 	_build_palette()
-	edit_row.add_child(_palette_picker)
-	_floor_button.text = "Level: Ground"
-	_floor_button.pressed.connect(_cycle_floor)
-	edit_row.add_child(_floor_button)
+	content.add_child(_palette_picker)
+	var edit_row := HBoxContainer.new()
 	_add_button(edit_row, "Rotate", _rotate_selection)
 	_add_button(edit_row, "Delete", _delete_selection)
-	_add_button(edit_row, "Undo", _undo_edit)
-	_add_button(edit_row, "Redo", _redo_edit)
+	content.add_child(edit_row)
+	var history_row := HBoxContainer.new()
+	_add_button(history_row, "Undo", _undo_edit)
+	_add_button(history_row, "Redo", _redo_edit)
+	content.add_child(history_row)
+	content.add_child(HSeparator.new())
+	_add_section(content, "PREVIEW AND SAVE")
 	_preview_button.text = "3D Preview"
 	_preview_button.pressed.connect(_toggle_preview)
-	edit_row.add_child(_preview_button)
-	_add_button(edit_row, "Validate", _validate_map)
-	_add_button(edit_row, "Save", _save_map)
-	_add_button(edit_row, "Save As", _show_save_dialog)
-	_add_button(edit_row, "Load", _show_load_dialog)
-
-	_status.custom_minimum_size.x = 580
+	content.add_child(_preview_button)
+	_add_button(content, "Validate Map", _validate_map)
+	var save_row := HBoxContainer.new()
+	_add_button(save_row, "Save", _save_map)
+	_add_button(save_row, "Save As", _show_save_dialog)
+	content.add_child(save_row)
+	_add_button(content, "Load Another Map", _show_load_dialog)
+	_status.custom_minimum_size.x = SIDEBAR_WIDTH - 48.0
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_toolbar.add_child(_status)
+	content.add_child(_status)
 
 	_create_file_dialogs(overlay)
+
+
+func _add_section(parent: VBoxContainer, title: String) -> void:
+	var label := Label.new()
+	label.text = title
+	label.add_theme_font_size_override("font_size", 14)
+	parent.add_child(label)
 
 
 func _label(text: String) -> Label:
@@ -146,12 +187,14 @@ func _configure_dimension_field(field: SpinBox, value: float) -> void:
 	field.step = 2.0
 	field.value = value
 	field.suffix = " m"
-	field.custom_minimum_size.x = 86
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
 func _add_button(parent: Control, text: String, callback: Callable) -> void:
 	var button := Button.new()
 	button.text = text
+	button.custom_minimum_size.y = 34.0
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(callback)
 	parent.add_child(button)
 
@@ -163,7 +206,8 @@ func _build_palette() -> void:
 			_palette.append(kind)
 	for kind: String in _palette:
 		_palette_picker.add_item(_display_name(kind))
-	_palette_picker.custom_minimum_size.x = 150
+	_palette_picker.select(0)
+	_palette_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
 func _create_file_dialogs(parent: Node) -> void:
@@ -187,12 +231,16 @@ func _create_file_dialogs(parent: Node) -> void:
 
 
 func _map_scale() -> float:
-	var usable := _plan.size - Vector2(48.0, 150.0)
+	var usable := _plan.size - Vector2(SIDEBAR_WIDTH + 48.0, 48.0)
 	return maxf(1.0, minf(usable.x / _map_size.x, usable.y / _map_size.y))
 
 
 func _map_point(point: Vector2) -> Vector2:
-	return _plan.size * 0.5 + Vector2(0.0, 38.0) + point * _map_scale()
+	var left := SIDEBAR_WIDTH + 24.0
+	var top := 24.0
+	var work_area := _plan.size - Vector2(left + 24.0, top + 24.0)
+	var center := Vector2(left, top) + work_area * 0.5
+	return center + point * _map_scale()
 
 
 func _draw_plan() -> void:
@@ -398,9 +446,8 @@ func _floor_y() -> float:
 	return float(_floor_index) * FLOOR_HEIGHT
 
 
-func _cycle_floor() -> void:
-	_floor_index = (_floor_index + 1) % FLOOR_COUNT
-	_floor_button.text = "Level: %s" % ["Ground", "2", "3"][_floor_index]
+func _set_floor(floor_index: int) -> void:
+	_floor_index = clampi(floor_index, 0, FLOOR_COUNT - 1)
 	_selected_object = -1
 	_selected_structure = -1
 	_refresh_status()
@@ -490,8 +537,8 @@ func _rebuild_preview() -> void:
 	var camera := Camera3D.new()
 	var span := maxf(_map_size.x, _map_size.y)
 	camera.position = Vector3(span * 0.65, span * 0.9, span * 0.85)
-	camera.look_at(Vector3(0, FLOOR_HEIGHT, 0), Vector3.UP)
 	_preview_world.add_child(camera)
+	camera.look_at(Vector3(0, FLOOR_HEIGHT, 0), Vector3.UP)
 	camera.make_current()
 
 
@@ -622,6 +669,15 @@ func _redraw_map() -> void:
 
 
 func _display_name(kind: String) -> String:
+	var special_names := {
+		"spawn": "Combat spawn",
+		"wall": "Full-height wall",
+		"rail": "Low rail",
+		"door": "Doorway marker",
+		"stair": "Staircase",
+	}
+	if special_names.has(kind):
+		return str(special_names[kind])
 	return kind.replace("_", " ").capitalize()
 
 
@@ -704,6 +760,7 @@ func _load_map(path: String) -> void:
 	_structure = checked_structure
 	_current_path = path
 	_floor_index = 0
+	_floor_picker.select(0)
 	_undo.clear()
 	_redo.clear()
 	_name_field.text = _map_name

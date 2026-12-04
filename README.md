@@ -164,15 +164,19 @@ from the repository root:
 godot --path . res://tools/MapWorkshop.tscn
 ```
 
-Choose a prop or structure type and click the overhead plan to place it. Drag
-markers to move them; **Rotate** and **Delete** act on the selection. **Undo /
-Redo** and Ctrl+Z / Ctrl+Y revert edits. **Level** cycles among three floors;
-add a staircase between each pair of floors. **3D Preview** rebuilds the layout
-with the game's furnishing models, floors, staircases, and solid walls.
-**Validate** checks map bounds, fixture overlaps, stair connections, and the
-minimum of two combat spawns. **Save As** and **Load** use independent
+Choose a prop or structure type, then click the overhead plan to place it.
+Items snap to a half-metre grid; drag markers to move them. Select a marker
+before using **Rotate** or **Delete**. **Undo / Redo** and Ctrl+Z / Ctrl+Y
+revert edits. Choose a floor from the **Floor to edit** menu; add a staircase
+between each pair of floors. **3D Preview** shows the game's furnishing models,
+floors, staircases, and solid walls. **Validate Map** checks map bounds,
+fixture overlaps, stair connections, and the minimum of two combat spawns.
+**Save As** and **Load Another Map** use independent
 custom-map files in the Godot user data directory; Ctrl+S saves the current
 draft.
+
+Run the headless 3D-preview smoke test with
+`godot --headless --path . --script res://tests/map_workshop_preview.gd`.
 
 These are authoring drafts, not yet selectable multiplayer maps. The current
 game still loads its built-in maps; promoting a draft to a playable map requires
