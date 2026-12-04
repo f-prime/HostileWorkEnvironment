@@ -55,6 +55,20 @@ func run() -> void:
 	await physics_frame
 	game.ui._open_lobby_personnel()
 	check(game.ui._lobby_editor._preview != null, "Appearance shows a 3D character preview")
+	var preview: RumbleActor = game.ui._lobby_editor._preview
+	var face := preview._head.get_child(0) as MeshInstance3D
+	check(face.mesh is BoxMesh and face.scale.x > preview._torso.scale.x
+		and preview._head.get_parent() == preview._rig.bodies[2],
+		"the preview uses the oversized block head attached to the physical rig")
+	var bun_profile := Personnel.clean(null)
+	bun_profile[0] = 2
+	bun_profile[1] = 2
+	bun_profile[3] = 2
+	preview.set_personnel(bun_profile)
+	preview._update_visibility()
+	check(preview._haircuts[2].is_visible_in_tree() and not preview._haircuts[0].visible
+		and not preview._ties[0].is_visible_in_tree(),
+		"refreshing a visible actor preserves the bun and tieless outfit")
 	game.ui._close_lobby_personnel()
 	game._add_human(1, "Map Tester")
 	game._begin_round()

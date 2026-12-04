@@ -89,17 +89,18 @@ func _build_preview(parent: Control) -> void:
 	parent.add_child(_preview_image)
 	var camera := Camera3D.new()
 	_viewport.add_child(camera)
-	camera.position = Vector3(1.0, 1.05, -3.10)
+	camera.position = Vector3(1.10, 1.36, -3.30)
 	camera.fov = 39
-	camera.look_at(Vector3(0, 0.92, 0))
+	camera.look_at(Vector3(0, 1.04, 0))
 	camera.make_current()
 	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-33, 158, 0)
+	light.rotation_degrees = Vector3(-35, -140, 0)
+	light.shadow_enabled = true
 	light.light_energy = 0.95
 	_viewport.add_child(light)
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color("332936")
+	environment.background_color = Color("d6bade")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color.WHITE
 	environment.ambient_light_energy = 0.55
