@@ -177,6 +177,8 @@ var event_name := ""
 var supply_warning := false
 var match_duration := ROUND_SECONDS
 var listen_port := PORT
+var web_port := 0
+const PublicServerPeer = preload("res://remake/public_server_peer.gd")
 var footsteps := 0.0
 var last_second := -1
 var remote_targets: Dictionary = {}
@@ -205,6 +207,8 @@ func _ready() -> void:
 	for arg in args:
 		if arg.begins_with("--port="):
 			listen_port = clampi(arg.get_slice("=", 1).to_int(), 1024, 65535)
+		elif arg.begins_with("--web-port="):
+			web_port = clampi(arg.get_slice("=", 1).to_int(), 1024, 65535)
 		elif arg.begins_with("--join="):
 			join_address = arg.trim_prefix("--join=")
 	if dedicated:
@@ -418,8 +422,14 @@ func _open_map_editor() -> void:
 func _start_dedicated_server() -> void:
 	if not dedicated or phase != "lobby":
 		return
-	var peer := ENetMultiplayerPeer.new()
-	var error := peer.create_server(listen_port, MAX_EMPLOYEES)
+	var peer: MultiplayerPeer
+	var error: Error
+	if web_port:
+		peer = PublicServerPeer.new()
+		error = peer.listen(listen_port, web_port, MAX_EMPLOYEES)
+	else:
+		peer = ENetMultiplayerPeer.new()
+		error = peer.create_server(listen_port, MAX_EMPLOYEES)
 	if error != OK:
 		push_error("Unable to start dedicated server on UDP %d: %s" % [listen_port, error_string(error)])
 		get_tree().quit(1)
@@ -432,8 +442,17 @@ func _start_dedicated_server() -> void:
 func join_game(address: String = SessionMenu.DEFAULT_SERVER_ADDRESS) -> void:
 	if phase != "lobby" or connecting:
 		return
-	var peer := ENetMultiplayerPeer.new()
-	var error := peer.create_client(address.strip_edges(), listen_port)
+	var peer: MultiplayerPeer
+	var error: Error
+	if OS.has_feature("web") or address.begins_with("ws://") or address.begins_with("wss://"):
+		peer = PublicServerPeer.web_client()
+		if OS.has_feature("web"):
+			var location = JavaScriptBridge.get_interface("window").location
+			address = ("wss://" if location.protocol == "https:" else "ws://") + str(location.host) + "/game"
+		error = peer.create_client(address)
+	else:
+		peer = ENetMultiplayerPeer.new()
+		error = peer.create_client(address.strip_edges(), listen_port)
 	if error != OK:
 		ui.show_lobby("Unable to connect: %s" % error_string(error))
 		return
@@ -450,7 +469,7 @@ func leave_session(message: String = "") -> void:
 	roof.reset()
 	for id: int in held_bodies.keys():
 		_release_hold(id, false)
-	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	var peer := multiplayer.multiplayer_peer
 	if peer:
 		peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -509,7 +528,7 @@ func leave_session(message: String = "") -> void:
 
 
 func _exit_tree() -> void:
-	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	var peer := multiplayer.multiplayer_peer
 	if peer:
 		peer.close()
 
@@ -543,7 +562,7 @@ func register_employee(version: int, nickname: String, choices := PackedByteArra
 		return
 	pending_peers.erase(id)
 	if actors.size() >= MAX_EMPLOYEES:
-		(multiplayer.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(id)
+		multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
 	_add_human(id, nickname.strip_edges().left(20))
 	actors[id].set_personnel(choices)
@@ -3125,11 +3144,12 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 
 func _connected_recipients() -> PackedInt32Array:
 	var recipients := PackedInt32Array()
-	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	var peer := multiplayer.multiplayer_peer
 	if not peer:
 		return recipients
 	for id in multiplayer.get_peers():
-		if actors.has(id) and peer.get_peer(id).get_state() == ENetPacketPeer.STATE_CONNECTED:
+		if actors.has(id) and ((peer is PublicServerPeer and peer.is_live(id)) or
+				(peer is ENetMultiplayerPeer and peer.get_peer(id).get_state() == ENetPacketPeer.STATE_CONNECTED)):
 			recipients.append(id)
 	return recipients
 
@@ -3167,7 +3187,7 @@ func _process(delta: float) -> void:
 		for id: int in pending_peers.keys():
 			if _now() > float(pending_peers[id]):
 				pending_peers.erase(id)
-				(multiplayer.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(id)
+				multiplayer.multiplayer_peer.disconnect_peer(id)
 		if phase == "idle":
 			return
 		_restore_blasted_desks(_now())

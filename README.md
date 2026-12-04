@@ -36,6 +36,8 @@ and Pillow. `tools/office_gallery.gd` renders the catalog from the playable mode
 
 ## Run
 
+Play in a desktop browser at **https://hostileworkenvironmentgame.com** and select **Join game**. No download is required. Browser and native players share the same public match.
+
 [Doris's Junk Yard](docs/office-art/doris-junkyard.jpg) is available in the map vote. Start a dedicated server there with `godot --headless --path . -- --dedicated-server --junkyard`. When Doris calls for the crane key, head to the dispatch trailer.
 
 Select **Join game** on the [title screen](docs/office-art/title-screen.jpg) to connect to the public server. To join a different dedicated server, use `--join` as shown below.
@@ -64,9 +66,11 @@ Server and clients must use the same remake build. Allow the selected UDP port t
 
 ### Production deployment
 
-The Debian game server pulls `master` every 30 seconds. When the commit changes, it imports the assets and exports the Linux server locally while the current game keeps running. It then restarts the game on the new build. A failed build leaves the current process alone; if the new server fails to start, the updater restores the previous build. Deployment uses no GitHub Actions, release downloads, or test suites.
+The Debian game server pulls `master` every 30 seconds. It exports the Linux server and browser client together, switches `/opt/hwe/current` to that release, and restarts the game. A failed export leaves the live release alone. If either game listener fails to start, the updater restores the previous release.
 
-To provision a Debian x86-64 host, copy `deploy/` to the host and run `sudo bash deploy/setup-debian.sh` to install Git, Godot, the updater and systemd units. Allow inbound UDP 7777 at the provider firewall. Changes to the installed updater or units require re-running setup.
+To provision a Debian x86-64 host, point `hostileworkenvironmentgame.com` at it, allow inbound TCP 80/443 and UDP 7777 at the provider firewall, copy `deploy/` there, and run `sudo bash deploy/setup-debian.sh`. Re-run setup for changes to Caddy, the updater, or systemd units. Caddy serves `/opt/hwe/current/web` over HTTPS and proxies `/game` to the dedicated server's loopback WebSocket listener on port 7778. Native clients still use ENet on UDP 7777.
+
+For a local cross-play regression test, run `python3 tools/run_remake_dedicated.py --cross-play` after importing the project. This joins an ENet client and a WebSocket client to one server and checks roster agreement, shared physics, and disconnects.
 
 On the host, use `readlink /opt/hwe/current` to see the deployed revision, `journalctl -u hwe.service` for game logs, or `sudo systemctl start hwe-update.service` to check for an update immediately. Deployment logs are in `journalctl -u hwe-update.service`.
 

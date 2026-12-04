@@ -54,6 +54,7 @@ def main():
     parser.add_argument("--godot", default=os.environ.get("GODOT", "godot"))
     parser.add_argument("--clients", type=int, choices=range(2, 9), default=2)
     parser.add_argument("--port", type=int, default=17977)
+    parser.add_argument("--cross-play", action="store_true", help="late joiners use WebSocket alongside a native UDP client")
     parser.add_argument("--timeout", type=float, default=80)
     parser.add_argument("--impaired", action="store_true", help="simulate ~80 ms RTT, jitter and 2%% packet loss")
     args = parser.parse_args()
@@ -85,7 +86,7 @@ def main():
             )
 
         try:
-            launch("server", ["--dedicated-server"])
+            launch("server", ["--dedicated-server"] + ([f"--web-port={args.port}"] if args.cross_play else []))
             last_sample = 0
             while time.monotonic() - started < args.timeout:
                 output = {role: path.read_text(errors="replace") for role, path in logs.items()}
@@ -105,7 +106,7 @@ def main():
                         launch("client-1", [])
                 if "ACTIVE ROUND" in output["server"] and "client-2" not in processes:
                     for index in range(2, args.clients + 1):
-                        launch(f"client-{index}", ["--late"])
+                        launch(f"client-{index}", ["--late"] + (["--web-client"] if args.cross_play else []))
                 if time.monotonic() - last_sample > 1:
                     last_sample = time.monotonic()
                     pids = [str(p.pid) for p in processes.values() if p.poll() is None]

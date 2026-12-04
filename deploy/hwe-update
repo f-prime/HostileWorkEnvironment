@@ -23,6 +23,10 @@ if [[ ! -x $target/hwe-server ]]; then
   godot --headless --path "$tmp/project" --import
   git -C source show HEAD:project.godot > "$tmp/project/project.godot"
   godot --headless --path "$tmp/project" --export-release 'Linux Server' "$tmp/release/hwe-server"
+  mkdir "$tmp/release/web"
+  godot --headless --path "$tmp/project" --export-release Web "$tmp/release/web/index.html"
+  for ext in html js wasm pck; do test -s "$tmp/release/web/index.$ext"; done
+  chmod -R a+rX "$tmp/release/web"
   chmod 755 "$tmp/release" "$tmp/release/hwe-server"
   mv -T "$tmp/release" "$target"
 fi
@@ -33,7 +37,7 @@ activate() {
 }
 if activate "$target"; then
   for _ in {1..20}; do
-    if systemctl is-active --quiet hwe.service && ss -Huln 'sport = :7777' | grep -q .; then
+    if systemctl is-active --quiet hwe.service && ss -Huln 'sport = :7777' | grep -q . && ss -Hltn 'sport = :7778' | grep -q '127.0.0.1:7778'; then
       echo "Deployed $sha"
       # Keep the previous working build for rollback.
       for old in releases/*; do

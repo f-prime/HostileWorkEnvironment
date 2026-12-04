@@ -377,7 +377,8 @@ func bad_version() -> void:
 
 func client() -> void:
 	game.ui.name_input.text = "Dedicated Test"
-	game.join_game("127.0.0.1")
+	var address := "ws://127.0.0.1:%d/game" % game.listen_port if "--web-client" in OS.get_cmdline_user_args() else "127.0.0.1"
+	game.join_game(address)
 	var deadline := Time.get_ticks_msec() + 40000
 	while (game.connecting or humans().size() != expected) and Time.get_ticks_msec() < deadline:
 		await physics_frame
@@ -622,7 +623,7 @@ func client() -> void:
 		deadline = Time.get_ticks_msec() + 8000
 		while not FileAccess.file_exists(release + ".idle") and Time.get_ticks_msec() < deadline:
 			await physics_frame
-		game.join_game("127.0.0.1")
+		game.join_game(address)
 		while game.connecting and Time.get_ticks_msec() < deadline:
 			await physics_frame
 		check(game.phase == "setup" and game.remaining > 40 and game.round_number == active_round + 3,

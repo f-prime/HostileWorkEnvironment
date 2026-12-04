@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install the pinned editor and just the Linux release template.
+# Install the pinned editor and the two production release templates.
 set -euo pipefail
 # Debian may mount /tmp as a small tmpfs; the templates archive exceeds 1 GiB.
 tmp=$(mktemp -d /var/tmp/hwe-godot.XXXXXXXX)
@@ -14,5 +14,5 @@ echo 'afcc83d8d3d298038f19c58744a0d660fa75dd4baa33cb55d1011bb2565a2a8c2381728924
 unzip -q editor.zip
 install Godot_v4.7.1-stable_linux.x86_64 /usr/local/bin/godot
 sudo -Hu hwe-deploy mkdir -p "$templates"
-unzip -jq templates.zip templates/linux_release.x86_64
-install -m 644 linux_release.x86_64 "$templates/"
+unzip -jq templates.zip templates/linux_release.x86_64 templates/web_nothreads_release.zip
+install -m 644 linux_release.x86_64 web_nothreads_release.zip "$templates/"

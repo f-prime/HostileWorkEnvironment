@@ -1,0 +1,12 @@
+hostileworkenvironmentgame.com {
+	handle /game {
+		reverse_proxy 127.0.0.1:7778
+	}
+
+	handle {
+		root * /opt/hwe/current/web
+		header Cache-Control "no-cache"
+		encode zstd gzip
+		file_server
+	}
+}
