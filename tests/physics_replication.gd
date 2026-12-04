@@ -2,6 +2,7 @@ extends SceneTree
 ## godot --headless --path . --script tests/physics_replication.gd
 
 const Actor = preload("res://remake/rumble_actor.gd")
+const Game = preload("res://remake/rumble_game.gd")
 const Pickup = preload("res://remake/rumble_pickup.gd")
 const Shot = preload("res://remake/rumble_projectile.gd")
 var failures := 0
@@ -12,6 +13,7 @@ func _initialize() -> void:
 
 
 func run() -> void:
+	test_snapshot_parity()
 	var world := Node3D.new()
 	root.add_child(world)
 	var server := Actor.new()
@@ -184,6 +186,37 @@ func run() -> void:
 	world.free()
 	print("PHYSICS REPLICATION: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(0 if failures == 0 else 1)
+
+
+func test_snapshot_parity() -> void:
+	var packet := PackedByteArray()
+	packet.resize(3 * Game.SNAPSHOT_FRAGMENT_BYTES + 17)
+	for index in packet.size():
+		packet[index] = (index * 37 + 11) % 256
+	var count := ceili(float(packet.size()) / Game.SNAPSHOT_FRAGMENT_BYTES)
+	var parity := Game._make_snapshot_parity(packet, count)
+	check(parity.size() == Game.SNAPSHOT_PARITY_PACKET_BYTES, "snapshot parity includes recovery header")
+	for missing in count:
+		var fragments := {}
+		for index in count:
+			if index == missing:
+				continue
+			var start := index * Game.SNAPSHOT_FRAGMENT_BYTES
+			fragments[index] = packet.slice(start, start + Game.SNAPSHOT_FRAGMENT_BYTES)
+		var recovered := Game._recover_snapshot_fragment(parity, fragments, count, missing)
+		var start := missing * Game.SNAPSHOT_FRAGMENT_BYTES
+		var expected := packet.slice(start, start + Game.SNAPSHOT_FRAGMENT_BYTES)
+		check(recovered == expected, "single lost snapshot fragment %d is recoverable" % missing)
+	var short_packet := packet.slice(0, 83)
+	var short_parity := Game._make_snapshot_parity(short_packet, 1)
+	check(Game._recover_snapshot_fragment(short_parity, {}, 1, 0) == short_packet,
+		"single-fragment snapshot recovers its exact length")
+	var multiple_missing := {}
+	for index in range(2, count):
+		var start := index * Game.SNAPSHOT_FRAGMENT_BYTES
+		multiple_missing[index] = packet.slice(start, start + Game.SNAPSHOT_FRAGMENT_BYTES)
+	check(Game._recover_snapshot_fragment(parity, multiple_missing, count, 0).is_empty(),
+		"parity does not invent a second lost fragment")
 
 
 func check_packet_budget(rig: Array, shot_state: Dictionary) -> void:

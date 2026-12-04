@@ -48,6 +48,9 @@ const MIN_ENTITIES := 5
 const SETUP_SECONDS := 45.0
 const MAX_EMPLOYEES := 12
 const PORT := 7777
+const SNAPSHOT_FRAGMENT_BYTES := 960
+const SNAPSHOT_PARITY_HEADER_BYTES := 2
+const SNAPSHOT_PARITY_PACKET_BYTES := SNAPSHOT_FRAGMENT_BYTES + SNAPSHOT_PARITY_HEADER_BYTES
 const ROUND_SECONDS := 240.0
 const KILLSTREAK_PLANE := 3
 const KILLSTREAK_RADAR := 6
@@ -3436,16 +3439,68 @@ func _send_snapshot() -> void:
 		push_error("Physics snapshot exceeds decoded frame budget: %d / 262144 bytes" % encoded.size())
 		return
 	var packet := encoded.compress(FileAccess.COMPRESSION_DEFLATE)
-	var count := ceili(float(packet.size()) / 960.0)
+	var count := ceili(float(packet.size()) / SNAPSHOT_FRAGMENT_BYTES)
 	set_meta("snapshot_compressed_bytes", packet.size())
-	set_meta("snapshot_fragments", count)
+	var parity := _make_snapshot_parity(packet, count) if count < 64 else PackedByteArray()
+	set_meta("snapshot_fragments", count + int(not parity.is_empty()))
 	if count < 1 or count > 64:
 		push_error("Physics snapshot exceeds fragment budget: %d / 64 fragments, %d bytes" % [count, packet.size()])
 		return
 	for index in count:
-		var fragment := packet.slice(index * 960, (index + 1) * 960)
+		var fragment := packet.slice(index * SNAPSHOT_FRAGMENT_BYTES, (index + 1) * SNAPSHOT_FRAGMENT_BYTES)
 		for id in recipients:
 			world_snapshot.rpc_id(id, snapshot_serial, index, count, fragment)
+	if not parity.is_empty():
+		for id in recipients:
+			world_snapshot.rpc_id(id, snapshot_serial, count, count, parity)
+
+
+# XOR parity recovers one dropped data fragment without waiting for retransmission.
+static func _make_snapshot_parity(packet: PackedByteArray, count: int) -> PackedByteArray:
+	if packet.is_empty() or count < 1 or count > 64 \
+			or ceili(float(packet.size()) / SNAPSHOT_FRAGMENT_BYTES) != count:
+		return PackedByteArray()
+	var parity := PackedByteArray()
+	parity.resize(SNAPSHOT_PARITY_PACKET_BYTES)
+	var final_fragment_size := packet.size() - (count - 1) * SNAPSHOT_FRAGMENT_BYTES
+	parity[0] = final_fragment_size & 0xff
+	parity[1] = (final_fragment_size >> 8) & 0xff
+	for index in count:
+		var start := index * SNAPSHOT_FRAGMENT_BYTES
+		var fragment_size := mini(SNAPSHOT_FRAGMENT_BYTES, packet.size() - start)
+		for offset in fragment_size:
+			parity[SNAPSHOT_PARITY_HEADER_BYTES + offset] = (
+				parity[SNAPSHOT_PARITY_HEADER_BYTES + offset] ^ packet[start + offset]
+			)
+	return parity
+
+
+static func _recover_snapshot_fragment(
+	parity: PackedByteArray, fragments: Dictionary, count: int, missing_index: int
+) -> PackedByteArray:
+	if parity.size() != SNAPSHOT_PARITY_PACKET_BYTES or count < 1 or count > 64 \
+			or missing_index < 0 or missing_index >= count:
+		return PackedByteArray()
+	var final_fragment_size := int(parity[0]) | (int(parity[1]) << 8)
+	if final_fragment_size < 1 or final_fragment_size > SNAPSHOT_FRAGMENT_BYTES:
+		return PackedByteArray()
+	var recovered := parity.slice(SNAPSHOT_PARITY_HEADER_BYTES, SNAPSHOT_PARITY_PACKET_BYTES)
+	for index in count:
+		if index == missing_index:
+			continue
+		if not fragments.has(index):
+			return PackedByteArray()
+		var fragment: Variant = fragments[index]
+		if not fragment is PackedByteArray:
+			return PackedByteArray()
+		var expected_size := final_fragment_size if index == count - 1 else SNAPSHOT_FRAGMENT_BYTES
+		if fragment.size() != expected_size:
+			return PackedByteArray()
+		for offset in fragment.size():
+			recovered[offset] = recovered[offset] ^ fragment[offset]
+	if missing_index == count - 1:
+		recovered.resize(final_fragment_size)
+	return recovered
 
 
 # Each furniture datagram stands alone: a missing chair cannot stall actors.
@@ -3489,7 +3544,14 @@ func _apply_local_pose(frame: int, data: Dictionary) -> void:
 
 @rpc("authority", "call_remote", "unreliable", 3)
 func world_snapshot(frame: int, index: int, count: int, packet: PackedByteArray) -> void:
-	if connecting or phase == "lobby" or frame <= last_snapshot or count < 1 or count > 64 or index < 0 or index >= count or packet.is_empty() or packet.size() > 960:
+	if connecting or phase == "lobby" or frame <= last_snapshot or count < 1 or count > 64 \
+			or index < 0 or index > count or packet.is_empty() or packet.size() > SNAPSHOT_PARITY_PACKET_BYTES:
+		return
+	if index == count:
+		if packet.size() != SNAPSHOT_PARITY_PACKET_BYTES:
+			return
+	elif packet.size() > SNAPSHOT_FRAGMENT_BYTES \
+			or (index < count - 1 and packet.size() != SNAPSHOT_FRAGMENT_BYTES):
 		return
 	for old: int in snapshot_parts.keys():
 		if frame < old - 3:
@@ -3499,15 +3561,32 @@ func world_snapshot(frame: int, index: int, count: int, packet: PackedByteArray)
 	if snapshot_parts[frame]["count"] != count:
 		return
 	snapshot_parts[frame][index] = packet
-	if snapshot_parts[frame].size() == count + 1:
-		var complete := PackedByteArray()
+	if snapshot_parts[frame].size() >= count + 1:
+		var missing_index := -1
 		for part in count:
-			complete.append_array(snapshot_parts[frame][part])
-		var decoded := complete.decompress_dynamic(262144, FileAccess.COMPRESSION_DEFLATE)
-		var state: Variant = bytes_to_var(decoded) if not decoded.is_empty() else null
-		if state is Dictionary and state.get("frame") == frame:
-			last_snapshot = frame
-			_apply_snapshot(state)
+			if not snapshot_parts[frame].has(part):
+				if missing_index >= 0:
+					missing_index = -2
+					break
+				missing_index = part
+		var complete := PackedByteArray()
+		var ready := missing_index == -1
+		if ready:
+			for part in count:
+				complete.append_array(snapshot_parts[frame][part])
+		elif missing_index >= 0 and snapshot_parts[frame].has(count):
+			var recovered := _recover_snapshot_fragment(
+				snapshot_parts[frame][count], snapshot_parts[frame], count, missing_index)
+			ready = not recovered.is_empty()
+			if ready:
+				for part in count:
+					complete.append_array(recovered if part == missing_index else snapshot_parts[frame][part])
+		if ready:
+			var decoded := complete.decompress_dynamic(262144, FileAccess.COMPRESSION_DEFLATE)
+			var state: Variant = bytes_to_var(decoded) if not decoded.is_empty() else null
+			if state is Dictionary and state.get("frame") == frame:
+				last_snapshot = frame
+				_apply_snapshot(state)
 	for old: int in snapshot_parts.keys():
 		if old <= last_snapshot or old < frame - 3:
 			snapshot_parts.erase(old)
