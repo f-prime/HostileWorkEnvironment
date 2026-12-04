@@ -10,7 +10,7 @@ var release := ""
 
 
 func physics_checks(authoritative: bool) -> void:
-	check(game.PROTOCOL == 31, "Protocol 31: The Atrium layout and shared pickup IDs")
+	check(game.PROTOCOL == 32, "Protocol 32: Junk Yard and shared crane snapshots")
 	var state: Dictionary = game._snapshot()
 	check(state.frame is int and state.supplies.size() == game.arena.pickup_spawns.size() and state.planes.is_empty(), "frame, supplies, and empty plane state")
 	for data: Dictionary in state.actors:
@@ -515,6 +515,10 @@ func client() -> void:
 	while (kit.modes[straw] != kit.IN_HAND or head.global_basis.z.x < 0.9 or head.global_position.y < kit.chair.y + 1.52) and Time.get_ticks_msec() < deadline:
 		await physics_frame
 	check(kit.modes[straw] == kit.IN_HAND and head.global_basis.z.x > 0.9 and head.global_position.y > kit.chair.y + 1.52, "clients see the turned head above the divider and equipped straw")
+	# Attachment follows the rendered head in _process; the physics signal
+	# above can observe a new pose before the first render update for it.
+	await process_frame
+	await process_frame
 	var mouth: Transform3D = game.actors[sender].desk_straw_pose(true)
 	check(kit.items[straw].global_position.distance_to(mouth.origin) < 0.045, "held straw stays attached to the visible mouth")
 	if id != sender:

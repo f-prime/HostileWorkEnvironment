@@ -22,7 +22,12 @@ func _run() -> void:
 	root.add_child(world)
 	current_scene = world
 	var arena := Arena.new()
+	var junkyard := "--junkyard" in OS.get_cmdline_user_args()
+	if junkyard:
+		arena.map_id = "junkyard"
 	world.add_child(arena)
+	if junkyard:
+		world.add_child(preload("res://remake/salvage_crane.gd").new())
 	var bay := "--accounts" in OS.get_cmdline_user_args()
 	var bay_desk: RumblePickup
 	for index in arena.pickup_spawns.size():
@@ -54,6 +59,9 @@ func _run() -> void:
 		var angle := [Vector3(-7.75, 1.62, -12.35), Vector3(-6.36, 0.82, -15.07)]
 		views = {"accounts-intact": angle, "accounts-dismantled": angle}
 		camera.fov = 55
+	if junkyard:
+		views = {"junkyard": [Vector3(18,6.8,15), Vector3(-1,1.8,-5)]}
+		camera.fov = 66
 	if "--grounds" in OS.get_cmdline_user_args():
 		var roof := preload("res://remake/roof_access.gd").new()
 		roof.arena = arena

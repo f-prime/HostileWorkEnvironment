@@ -36,6 +36,8 @@ and Pillow. `tools/office_gallery.gd` renders the catalog from the playable mode
 
 ## Run
 
+[Doris's Junk Yard](docs/office-art/doris-junkyard.jpg) is available in the map vote. Start a dedicated server there with `godot --headless --path . -- --dedicated-server --junkyard`. When Doris calls for the crane key, head to the dispatch trailer.
+
 Select **Join game** on the [title screen](docs/office-art/title-screen.jpg) to connect to the public server. To join a different dedicated server, use `--join` as shown below.
 
 In a match, the equipment diagram shows the actual pieces still attached. The

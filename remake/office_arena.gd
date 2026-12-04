@@ -118,7 +118,9 @@ const ANNEX_LEGACY_DOORS := [-12.5, -4.5, 4.5, 12.5]
 func _ready() -> void:
 	_capsule.radius = ACTOR_RADIUS
 	_capsule.height = ACTOR_HEIGHT
-	if map_id == "annex":
+	if map_id == "junkyard":
+		preload("res://remake/junkyard_layout.gd").build(self)
+	elif map_id == "annex":
 		_build_annex()
 	else:
 		_build_shell()
@@ -574,6 +576,8 @@ func _build_annex_stair(bottom: Vector2, top: Vector2, legacy: bool) -> void:
 
 
 func power_tool_site(kind: String) -> Vector3:
+	if map_id == "junkyard":
+		return to_global(Vector3(-4, 0.15, 8 if kind == "chainsaw" else 10))
 	if map_id == "annex":
 		return to_global(Vector3(-3.6, 0.12, 3.9) if kind == "chainsaw" else Vector3(3.6, 0.12, -3.9))
 	return to_global(SAW_SITE if kind == "chainsaw" else BLOWER_SITE)
@@ -663,6 +667,8 @@ func _flush_art() -> void:
 		var mesh: BoxMesh = BoxMesh.new()
 		mesh.size = Vector3.ONE
 		mesh.material = material
+		if color == preload("res://remake/junkyard_layout.gd").DIRT:
+			mesh.material = preload("res://remake/junkyard_layout.gd").dirt_material()
 		if color == DISCO_TILE:
 			_disco_material = ShaderMaterial.new()
 			_disco_material.shader = DiscoShader
@@ -1527,6 +1533,12 @@ func _build_lighting() -> void:
 	sun.light_energy = 0.35
 	sun.shadow_enabled = false
 	add_child(sun)
+	if map_id == "junkyard":
+		sun.light_color = Color("ffddab")
+		sun.light_energy = 1.35
+		sun.shadow_enabled = true
+		environment.ambient_light_energy = 0.75
+		return
 	if map_id == "annex":
 		environment.ambient_light_energy = 0.55
 		for x: float in [-19.5, -5.0, 5.0, 19.5]:
@@ -1714,10 +1726,10 @@ func _build_navigation() -> void:
 	if annex:
 		structure = annex_architecture() if annex_structure == null else annex_structure
 	var edge := ANNEX_HALF_SIZE - Vector2i.ONE if annex else Vector2i(24, 17)
-	for floor_index in range(2):
+	for floor_index in range(1 if map_id == "junkyard" else 2):
 		for x in range(-edge.x, edge.x + 1):
 			for z in range(-edge.y, edge.y + 1):
-				if not annex and absf(absf(float(x)) - 11.0) < 1.8 and z >= 8 and z <= 16:
+				if map_id == "office" and absf(absf(float(x)) - 11.0) < 1.8 and z >= 8 and z <= 16:
 					continue
 				if annex and floor_index == 1 and not annex_on_gallery(Vector2(x, z), structure):
 					continue
@@ -1733,6 +1745,9 @@ func _build_navigation() -> void:
 				var b: int = _grid[key + offset]
 				if _clear(_graph.get_point_position(a), _graph.get_point_position(b)):
 					_graph.connect_points(a, b)
+	if map_id == "junkyard":
+		navigation_ready = true
+		return
 	if annex:
 		_connect_annex_stairs(annex_stairs(structure))
 		navigation_ready = true
@@ -1920,6 +1935,8 @@ func get_route(from: Vector3, to: Vector3) -> PackedVector3Array:
 
 func room_name(at: Vector3) -> String:
 	var p: Vector3 = to_local(at)
+	if map_id == "junkyard":
+		return "Dispatch Trailer" if absf(p.x + 13) < 9 and absf(p.z + 10) < 4 else "Doris's Junk Yard"
 	if map_id == "annex":
 		if p.y > 2.7:
 			return "Northwest Mezzanine" if p.x + p.z < 0 else "Southeast Mezzanine"
@@ -1958,7 +1975,7 @@ func room_name(at: Vector3) -> String:
 
 
 func validate_navigation() -> bool:
-	if map_id == "annex":
+	if map_id in ["annex","junkyard"]:
 		if not navigation_ready or spawn_points.size() < 12 or workstation_chairs.size() < 12:
 			return false
 		for ramp_index in _stairs.size():

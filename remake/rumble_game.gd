@@ -16,7 +16,9 @@ const LoadoutRules = preload("res://remake/loadouts.gd")
 const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 31
+const PROTOCOL := 32
+const SalvageCrane = preload("res://remake/salvage_crane.gd")
+var crane: SalvageCrane
 const DESK_GRENADE_SECONDS := DeskSupplies.RESET_SECONDS
 const DESK_GRENADE_REACH := 2.4
 const FOOD_POISON_SECONDS := 5.0
@@ -194,7 +196,7 @@ func _ready() -> void:
 			listen_port = clampi(arg.get_slice("=", 1).to_int(), 1024, 65535)
 		elif arg.begins_with("--join="):
 			join_address = arg.trim_prefix("--join=")
-	_build_arena("annex" if "--atrium" in args or "--annex" in args else "office")
+	_build_arena("junkyard" if "--junkyard" in args else ("annex" if "--atrium" in args or "--annex" in args else "office"))
 	add_child(segway)
 	roof = RoofAccess.new()
 	roof.game = self
@@ -285,6 +287,10 @@ func _build_arena(id: String) -> void:
 	arena.name = "Arena"
 	arena.map_id = id
 	add_child(arena)
+	if id == "junkyard":
+		crane = SalvageCrane.new()
+		crane.game = self
+		arena.add_child(crane)
 	for index in arena.pickup_spawns.size():
 		var entry: Dictionary = arena.pickup_spawns[index]
 		var prop := Pickup.new()
@@ -325,6 +331,9 @@ func _switch_arena(id: String) -> void:
 	pickup_returns.clear()
 	sent_supplies.clear()
 	remote_targets.clear()
+	if crane:
+		crane.exit_seat()
+		crane = null
 	arena.free()
 	_build_arena(id)
 	roof.arena = arena
@@ -784,6 +793,8 @@ func _safe_spawn(id: int) -> Vector3:
 
 
 func _reset_round_world() -> void:
+	if crane:
+		crane.reset()
 	_clear_desk_grenades()
 	local_radar_pings.clear()
 	local_radar_until = 0.0
@@ -885,7 +896,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	var actor: RumbleActor = actors.get(multiplayer.get_unique_id())
 	if event.is_action_pressed("interact") and not event.is_echo():
 		local_charge = -1.0
-		if actor and (actor.riding or segway.can_board(actor)):
+		if actor and crane and not actor.riding and not crane.prompt(actor).is_empty():
+			_send_action("crane_interact")
+		elif actor and (actor.riding or segway.can_board(actor)):
 			_send_action("segway")
 		elif actor and not roof.interaction(actor).is_empty():
 			_send_action("roof_interact")
@@ -908,6 +921,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if actor and actor.riding:
 			return
+		if actor and crane and actor.actor_id == crane.pilot:
+			_send_action("crane_toggle")
+			return
 		if actor and roof.pilot == actor.actor_id:
 			_send_action("roof_fire")
 		elif actor and is_shielding(actor):
@@ -924,7 +940,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("charged_throw") and local_charge < 0.0:
 		if not actor or actor.remaining_parts.is_empty() or actor.weapon_kind in POWER_TOOLS or is_shielding(actor):
 			return
-		if actor.riding or roof.pilot == actor.actor_id or planes.has(actor.actor_id):
+		if actor.riding or actor.piloting or planes.has(actor.actor_id):
 			return
 		if actor.health <= 0.0 or phase == "setup":
 			return
@@ -1038,6 +1054,8 @@ func _physics_process(delta: float) -> void:
 		var pilot_command: Dictionary = {}
 		for id: int in actors:
 			var actor: RumbleActor = actors[id]
+			if crane and crane.pilot == id:
+				continue
 			if phase == "setup":
 				if desk_kits.has(id):
 					desk_kits[id].step(delta, actor, actors)
@@ -1101,6 +1119,8 @@ func _physics_process(delta: float) -> void:
 				_release_hold(id)
 				actor.reset_at(_safe_spawn(id))
 		segway.step(self)
+		if crane and phase in ["running","overtime"]:
+			crane.step(delta)
 		roof.step(delta, pilot_command)
 		for actor: RumbleActor in actors.values():
 			if actor.grapple_target != 0:
@@ -1135,7 +1155,10 @@ func _physics_process(delta: float) -> void:
 		if actors.has(local_id):
 			var actor: RumbleActor = actors[local_id]
 			var local_command := {"input_tick": input_tick} if phase == "results" else _carry_movement(actor, input)
-			actor.simulate(delta, local_command)
+			if crane and crane.pilot == local_id:
+				crane.seat(actor)
+			else:
+				actor.simulate(delta, local_command)
 		input_clock += delta
 		if input_clock >= 1.0 / 30.0 or _movement_changed(input):
 			input_clock = 0.0
@@ -1221,6 +1244,14 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			loadouts[id] = owned
 		return
 	if phase not in ["running", "overtime"] or actor.health <= 0.0:
+		return
+	if crane and (crane.pilot == id or action == "crane_interact"):
+		if actor.riding or actor.grapple_holder or actor.grapple_target or planes.has(id):
+			return
+		if action == "crane_interact":
+			crane.interact(actor)
+		elif action == "crane_toggle" and crane.pilot == id:
+			crane.toggle()
 		return
 	if payload.has("yaw"):
 		var yaw := float(payload.yaw)
@@ -2412,7 +2443,13 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 		shot.armed = false
 		_held_shield_impact(supply, shielded, shot.owner_id, shot.mass, shot.impact_velocity.length(), "impact", at, shot.damage, shot.knockback)
 		return
+	if crane and collider.has_meta("salvage_crane") and not shot.is_office_rocket():
+		crane.strike(clampf(shot.damage,4,35))
+		shot.armed = false
+		return
 	if shot.is_office_rocket():
+		if crane and collider.has_meta("salvage_crane"):
+			crane.strike(120)
 		roof.hit_helicopter(shot, collider)
 		var origin := at + _normal * 0.08
 		if collider.has_meta("exterior_panel"):
@@ -2474,6 +2511,10 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 
 
 func _detonate_memo(shot: RumbleProjectile, at: Vector3, shielded_id: int = 0, penetration: float = 0.0) -> void:
+	if crane:
+		var distance := at.distance_to(SalvageCrane.BASE + Vector3.UP*1.6)
+		if distance < RPG_BLAST_RADIUS:
+			crane.strike(120*(1-smoothstep(3,RPG_BLAST_RADIUS,distance)))
 	_remove_shot(shot)
 	var scored_ko := false
 	for actor: RumbleActor in actors.values():
@@ -3241,6 +3282,12 @@ func _update_local_ui(delta: float) -> void:
 	if food_prompt:
 		prompt = "%s  EAT %s" % [killstreak_binding, Catalog.spec(held.kind).title]
 		prompt += "  /  %s THROW" % attack_binding
+	if crane and not actor.riding and phase in ["running","overtime"]:
+		match crane.prompt(actor):
+			"key": prompt = "%s  TAKE CRANE KEY" % interact_key
+			"board": prompt = "%s  ENTER CRANE" % interact_key
+			"locked": prompt = "CRANE LOCKED / KEY AT DISPATCH"
+			"exit": prompt = "MOVE: SWING / EXTEND   %s: MAGNET   %s: EXIT   %d HP" % [attack_binding,interact_key,ceili(crane.hp)]
 	ui.update_killstreaks(available_tiers, active_tiers, next_tier)
 	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,
 		"health": actor.health, "poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": actor.weapon_kind.replace("_", " ") if not actor.weapon_kind.is_empty() else "Bare hands", "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining})
@@ -3318,7 +3365,7 @@ func _snapshot(incremental: bool = false) -> Dictionary:
 		bots.append(minion.capture_physics())
 	return {"frame": snapshot_serial, "sim_time": float(Engine.get_physics_frames()) / Engine.physics_ticks_per_second, "round": round_number, "phase": phase, "time": remaining, "actors": people, "shots": shots, "planes": flying_planes, "supplies": supplies, "drops": drops, "minions": bots, "event": event_name, "roof": roof.capture(now), "trees": arena.felled_mask, "segway": [segway.rider, segway.transform],
 		"desk_smoke": maxf(0.0, desk_smoke_until - now), "desk_fire": maxf(0.0, desk_fire_until - now),
-		"map": map_id, "map_votes": map_votes.duplicate() if phase == "setup" else {}}
+		"map": map_id, "crane": crane.capture() if crane else {}, "map_votes": map_votes.duplicate() if phase == "setup" else {}}
 
 
 @rpc("authority", "reliable")
@@ -3345,7 +3392,7 @@ func _send_snapshot() -> void:
 	# player's pose and input acknowledgements. Old clients ignore this dictionary.
 	for data: Dictionary in state.actors:
 		var id := int(data.id)
-		if id in recipients and data.hp > 0.0 and data.seat <= 0.0 and data.grip == 0 and data.grabbed == 0 and id != state.roof.pilot and id != state.segway[0] and phase != "results":
+		if id in recipients and data.hp > 0.0 and data.seat <= 0.0 and data.grip == 0 and data.grabbed == 0 and id != state.roof.pilot and id != state.crane.get("pilot",0) and id != state.segway[0] and phase != "results":
 			var local_pose := {"rig": data.rig, "movement": data.movement, "sim_time": state.sim_time, "warp": data.roof_warp}
 			supply_batch.rpc_id(id, round_number, snapshot_serial, var_to_bytes(local_pose).compress(FileAccess.COMPRESSION_DEFLATE))
 	for offset in range(0, supplies.size(), 8):
@@ -3437,6 +3484,8 @@ func _apply_snapshot(state: Dictionary, force_snap: bool = false) -> void:
 	var map_changed: bool = state.get("map", "office") != map_id
 	if map_changed:
 		_switch_arena(state.map)
+	if crane:
+		crane.apply(state.crane)
 	arena.set_felled_mask(int(state.get("trees", 0)))
 	var new_round := round_number != int(state.round)
 	if new_round:
@@ -3485,8 +3534,9 @@ func _apply_snapshot(state: Dictionary, force_snap: bool = false) -> void:
 		var warped := int(actor.get_meta("roof_warp", 0)) != int(data.roof_warp)
 		actor.set_meta("roof_warp", int(data.roof_warp))
 		actor.simulation_enabled = false
-		var boarding := roof.pilot == id and not actor.piloting
-		actor.set_piloting(roof.pilot == id)
+		var in_vehicle := roof.pilot == id or (crane != null and crane.pilot == id)
+		var boarding := in_vehicle and not actor.piloting
+		actor.set_piloting(in_vehicle)
 		actor.riding = segway.rider == id
 		if force_snap or fresh or new_round or revived or boarding:
 			if actor.is_local:

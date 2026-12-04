@@ -511,7 +511,9 @@ func apply(data: Array, fresh: bool) -> void:
 		var i := int(entry[0])
 		active.append(i)
 		modes[i] = entry[1]
-		items[i].global_transform = entry[2]
+		# An equipped straw is attached to the locally rendered head. A snapshot
+		# may arrive between render updates with a newer authoritative head pose.
+		items[i].global_transform = owner_actor.desk_straw_pose(true) if i == STRAW and modes[i] == IN_HAND else entry[2]
 		items[i].visible = entry[3]
 		if i == STRAW:
 			_straw_mesh.visible = modes[i] != IN_HAND or not owner_actor.is_local
