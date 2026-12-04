@@ -219,12 +219,18 @@ func run() -> void:
 	chair.begin_hold(replica.actor_id, replica.collision_rids())
 	replica._rig.held_pickup = chair
 	for charge in [false, true, false]:
+		replica.aim_yaw = -0.65 if charge else 0.65
 		replica.set_meta("charging", charge)
 		replica._process(0.2)
 		var right: Dictionary = replica._view_arms[1]
 		var nominal: Vector3 = right.target.to_global(right.palm)
 		var grip := chair.visible_grip(nominal, replica.camera.global_position)
 		var gap: float = right.hand.global_position.distance_to(grip)
+		for arm in replica._view_arms:
+			var seam: Vector3 = arm.cuff.to_global(Vector3.BACK * 0.5)
+			check(seam.distance_to(arm.lower.to_global(Vector3.UP * 0.5)) < 0.002
+				and arm.hand.global_basis.x.is_equal_approx(arm.lower.global_basis.x),
+				"wrist and sleeve stay aligned while turning with a chair")
 		check(replica._view.visible and gap < 0.02,
 			"right hand follows the held chair (charge=%s, gap=%.3f m, visible=%s)" % [charge, gap, replica._view.visible])
 	chair.queue_free()

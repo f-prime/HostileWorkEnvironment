@@ -32,11 +32,14 @@ func panel(z: float, size: Vector3, color: Color) -> StaticBody3D:
 func arm_points(arm: Dictionary) -> Array[Vector3]:
 	return [arm.upper.global_transform * (Vector3.DOWN * 0.5), arm.upper.global_transform * (Vector3.UP * 0.5),
 		arm.lower.global_transform * (Vector3.DOWN * 0.5), arm.lower.global_transform * (Vector3.UP * 0.5),
-		arm.cuff.global_transform * (Vector3.DOWN * 0.5), arm.cuff.global_transform * (Vector3.UP * 0.5), arm.hand.global_position]
+		arm.cuff.to_global(Vector3.BACK * 0.5), arm.cuff.to_global(Vector3.FORWARD * 0.5), arm.hand.global_position]
 
 
 func connected(points: Array[Vector3]) -> bool:
-	return points[1].distance_to(points[2]) < 0.002 and points[3].distance_to(points[4]) < 0.002 and points[5].distance_to(points[6]) < 0.002
+	var wrist_axis := points[4].direction_to(points[5])
+	var elbow_in_wrist := points[1].distance_to(points[6]) < Actor.PALM_DEPTH * 0.5 + Actor.CUFF_LENGTH
+	return (elbow_in_wrist or points[1].distance_to(points[2]) < 0.002) and points[3].distance_to(points[4]) < 0.002 \
+		and points[6].distance_to(points[5] + wrist_axis * Actor.PALM_DEPTH * 0.5) < 0.002
 
 
 func run() -> void:
@@ -56,6 +59,12 @@ func run() -> void:
 	actor.apply_physics(rig, true)
 	for yaw: float in [0.0, -0.6, 0.6]:
 		actor.simulate(0.016, {"move": Vector2.UP, "sprint": true, "yaw": yaw})
+		actor._process(0.016)
+		for arm in actor._view_arms:
+			if not connected(arm_points(arm)) or not arm.lower.global_basis.x.is_equal_approx(arm.hand.global_basis.x):
+				push_error("Turning twisted the forearm away from the wrist at yaw %s" % yaw)
+				quit(1)
+				return
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var image := root.get_texture().get_image()

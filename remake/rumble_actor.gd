@@ -14,6 +14,8 @@ const PUNCH_DURATION := 0.24
 const PUNCH_EXTENSION_TIME := 0.10
 const PUNCH_ARM_LENGTH := 0.52
 const PUNCH_ARM_RADIUS := 0.09
+const PALM_DEPTH := 0.14
+const CUFF_LENGTH := 0.045
 
 var actor_id: int = 0
 var nickname: String = ""
@@ -175,14 +177,15 @@ func _ready() -> void:
 		var axis := (wrist-elbow).normalized()
 		var hand_root := Node3D.new()
 		_view.add_child(hand_root)
-		var hand := _block(hand_root, Vector3.ZERO, Vector3(0.102,0.082,0.14), skin)
-		hand.rotation.x = 0.22
+		_block(hand_root, Vector3.ZERO, Vector3(0.102,0.082,PALM_DEPTH), skin)
 		_block(hand_root, Vector3(-side*0.040,0.017,-0.026), Vector3(0.051,0.046,0.077), skin)
+		var cuff := _block(hand_root, Vector3.BACK * (PALM_DEPTH + CUFF_LENGTH) * 0.5,
+			Vector3(0.121, 0.121, CUFF_LENGTH), _cuff_cloth)
 		_view_arms.append({
 			"target": _throw_arm if side > 0.0 else _view,
 			"shoulder": Vector3(side * 0.27, -0.39, -0.07), "elbow": elbow, "palm": wrist + axis * 0.066,
 			"upper": _sleeve(0.09, 0.084, _sleeve_cloth), "lower": _sleeve(0.084, 0.057, _sleeve_cloth),
-			"cuff": _sleeve(0.061, 0.060, _cuff_cloth), "hand": hand_root
+			"cuff": cuff, "hand": hand_root
 		})
 	_view_carry = Node3D.new()
 	_view_carry.position = Vector3(0.24, -0.18, -0.84)
@@ -844,11 +847,18 @@ func _guard_view_arms(punch_extension: float, held: RumblePickup) -> void:
 		var palm := _clear_arm_point(space, query, elbow, palm_target)
 		if _rifle_active and Vector3(arm.shoulder).x > 0.0:
 			palm = _pose_view_rifle(space, query, elbow, palm)
-		var cuff_start := palm.lerp(elbow, 0.2)
+		# Aim in grip-local space so the square sleeve and wrist also share roll during turns.
+		var hand_basis := target.global_basis.orthonormalized()
+		var direction := elbow.direction_to(palm)
+		if not direction.is_zero_approx():
+			hand_basis *= Basis(Quaternion(Vector3.FORWARD, hand_basis.inverse() * direction))
+		arm.hand.global_transform = Transform3D(hand_basis, palm)
+		var cuff_start := palm + hand_basis.z * (PALM_DEPTH * 0.5 + CUFF_LENGTH)
 		_pose_sleeve(arm.upper, shoulder, elbow)
-		_pose_sleeve(arm.lower, elbow, cuff_start)
-		_pose_sleeve(arm.cuff, cuff_start, palm)
-		arm.hand.global_transform = Transform3D(target.global_basis, palm)
+		var length := elbow.distance_to(palm) - (PALM_DEPTH * 0.5 + CUFF_LENGTH)
+		arm.lower.visible = length > 0.001
+		var sleeve_basis := Basis(hand_basis.x, -hand_basis.z * maxf(length, 0.001), hand_basis.y)
+		arm.lower.global_transform = Transform3D(sleeve_basis, cuff_start - sleeve_basis.y * 0.5)
 
 
 func _clear_arm_point(space: PhysicsDirectSpaceState3D, query: PhysicsShapeQueryParameters3D, start: Vector3, target: Vector3) -> Vector3:
