@@ -7,6 +7,15 @@ var failures := 0
 
 func _initialize() -> void:
 	check(Catalog.validate_recipes(), "recipe validation")
+	var plain := Catalog.OfficeArt._base_region("wood")
+	var atlas := Catalog.OfficeArt.SURFACES.get_image()
+	if atlas.is_compressed():
+		atlas.decompress()
+	var pixel := Vector2i(plain.position * Vector2(atlas.get_size()))
+	check(atlas.get_pixelv(pixel).is_equal_approx(Color.WHITE),
+		"plain molded faces reproduce their authored paint without a texture tint")
+	check(not Catalog.OfficeArt._region("terminal").has_point(plain.position),
+		"printed screen art is separate from the solid paint swatch")
 	check(Catalog.component_ids("bookcase").size() == 33, "frame and 32 separately grabbable books")
 	for kind in Catalog.kinds():
 		var ids := Catalog.component_ids(kind)

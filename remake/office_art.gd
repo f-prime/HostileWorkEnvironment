@@ -90,13 +90,17 @@ static func finish(kind: String, id: String, material: String, d: Dictionary, in
 	elif kind == "extinguisher" and name == "Gauge":
 		stock = "dial"
 	var hollow := name in ["Drawer", "PaperDrawer"]
-	var key := [source, stock, face, key_pos, color, name == "RearTube", hollow]
+	var stepped := stock in ["leaf", "leaves"] or (material == "food" and source is SphereMesh)
+	var tint := color
+	if kind == "desk" and name == "Drawer":
+		tint = Color("f0dcb4")
+	elif kind == "desk" and name == "Pull":
+		tint = Color("413746")
+	elif key_pos.x >= 0 or name in ["Glass", "Timer", "PanelDisplay"]:
+		tint = Color.WHITE
+	var key := [source, stock, face, key_pos, tint, name == "RearTube", hollow, stepped]
 	if _pieces.has(key):
 		return _pieces[key]
-	# Tone down synthetic primaries and warm the neutral injection-moulded housings.
-	var tint := Color.from_hsv(color.h, color.s * 0.73, color.v * 0.94)
-	if key_pos.x >= 0 or name in ["Glass", "Timer", "PanelDisplay"] or stock in ["cast", "board", "leaves", "enamel"]:
-		tint = Color.WHITE
 	var mat_key := [stock, tint, key_pos.x >= 0]
 	if not _surfaces.has(mat_key):
 		var mat := StandardMaterial3D.new()
@@ -104,20 +108,20 @@ static func finish(kind: String, id: String, material: String, d: Dictionary, in
 		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		mat.albedo_color = tint
 		mat.vertex_color_use_as_albedo = true
-		mat.roughness = 0.45 if stock in ["glaze", "brushed", "porcelain"] else 0.91
-		mat.metallic = 0.32 if stock == "brushed" else 0.0
+		mat.roughness = 0.86
+		mat.metallic = 0.08 if stock == "brushed" else 0.0
 		_surfaces[mat_key] = mat
 	var mesh: ArrayMesh
 	if hollow:
 		mesh = _drawer(source.size, stock, face)
-	elif name in ["LeafCluster", "LeafTip"]:
-		mesh = _leaf_spray(source.get_aabb().size)
+	elif stepped:
+		mesh = _stepped_cluster(source.get_aabb().size, stock)
 	elif source is BoxMesh:
 		mesh = _case_mesh(source.size, stock, face, key_pos, name == "RearTube")
 	else:
 		var arrays := source.surface_get_arrays(0)
 		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-		var rect := _region(stock)
+		var rect := _base_region(stock)
 		for i in uv.size():
 			uv[i] = rect.position + uv[i].clamp(Vector2.ZERO, Vector2.ONE) * rect.size
 		arrays[Mesh.ARRAY_TEX_UV] = uv
@@ -133,29 +137,21 @@ static func _region(tile: String) -> Rect2:
 	return Rect2((Vector2(i % 8, i / 8) * 100.0 + Vector2.ONE * 2.5) / 800.0, Vector2.ONE * 95.0 / 800.0)
 
 
-## Folded, closed lancet leaves: attractive from above as a plant and from
-## below as a detached branch. The eight tips span the original unit envelope.
-static func _leaf_spray(size: Vector3) -> ArrayMesh:
+static func _base_region(stock: String) -> Rect2:
+	# Keep functional markings, but let the light describe each broad plane.
+	if stock in ["dial", "rings", "shade"]:
+		return _region(stock)
+	return Rect2(Vector2(0.93, 0.93), Vector2.ZERO)
+
+
+## Offset tiers fill the same envelope as the original detachable cluster.
+static func _stepped_cluster(size: Vector3, stock: String) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rect := _region("leaf")
-	for i in 8:
-		var a := TAU * i / 8
-		var axis := Vector3(cos(a), 0, sin(a))
-		var across := Vector3(-axis.z, 0, axis.x) * 0.12
-		var mid := axis * 0.28 + Vector3.UP * (0.12 if i%2 else 0.31)
-		var leaf := PackedVector3Array([Vector3.DOWN*0.5, mid-across, axis*0.5 + Vector3.UP*(0.5 if i%2 else 0.05),
-			mid+across, mid+Vector3.UP*0.055, mid-Vector3.UP*0.024])
-		var uv := PackedVector2Array([Vector2(.5,1), Vector2(0,.45), Vector2(.5,0), Vector2(1,.45), Vector2(.5,.45), Vector2(.5,.45)])
-		for j in 4:
-			for cap in [4,5]:
-				var order := [cap,j,(j+1)%4] if cap == 4 else [cap,(j+1)%4,j]
-				var n := (leaf[order[2]]-leaf[order[0]]).cross(leaf[order[1]]-leaf[order[0]]).normalized()
-				for k in order:
-					st.set_normal(n)
-					st.set_uv(rect.position + uv[k]*rect.size)
-					st.add_vertex(leaf[k] * size)
-	st.index()
+	for tier in [[Vector3(0.04,-0.34,0), Vector3(0.74,0.32,0.72)],
+			[Vector3.ZERO, Vector3(1,0.36,1)], [Vector3(-0.07,0.34,0.04), Vector3(0.74,0.32,0.72)]]:
+		var block := _case_mesh(size * tier[1], stock, [], Vector2i(-1,-1), false)
+		st.append_from(block, 0, Transform3D(Basis.IDENTITY, size * tier[0]))
 	return st.commit()
 
 
@@ -178,7 +174,7 @@ static func _drawer(size: Vector3, stock: String, face: Array) -> ArrayMesh:
 static func _case_mesh(size: Vector3, stock: String, inlay: Array, key_pos: Vector2i, tube: bool) -> ArrayMesh:
 	var h := size * 0.5
 	var soft := stock in ["cloth", "twill"]
-	var bevel := minf(h[h.min_axis_index()] * (0.46 if soft else 0.22), 0.055 if soft else 0.018)
+	var bevel := minf(h[h.min_axis_index()] * (0.20 if soft else 0.10), 0.024 if soft else 0.009)
 	var corner := minf(minf(h.x, h.z) * 0.32, bevel * 2.8)
 	var rings: Array = []
 	for level in 4:
@@ -243,7 +239,7 @@ static func _face(st: SurfaceTool, points: PackedVector3Array, side: String, siz
 	var reverse := n.dot(points[0]) > 0.0
 	if not reverse:
 		n = -n
-	var rect := _region(inlay[1] if main and not inlay.is_empty() and inlay[0] == side else stock)
+	var rect := _region(inlay[1]) if main and not inlay.is_empty() and inlay[0] == side else _base_region(stock)
 	var crown := side == "up" and main
 	if key_pos.x >= 0:
 		rect = Rect2((Vector2(key_pos)*32.0+Vector2.ONE*2.0)/Vector2(512,160), Vector2(28,28)/Vector2(512,160)) if crown else Rect2(0,0,0,0)

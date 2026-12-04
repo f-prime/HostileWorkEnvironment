@@ -192,6 +192,8 @@ for row, chars in enumerate(["1234567890-=[]", "QWERTYUIOP{};:", "ASDFGHJKL;'<>?
 
 out = ROOT / "assets" / "office"
 out.mkdir(parents=True, exist_ok=True)
+# Neutral UV island for flat molded surfaces sharing a mesh with a printed label.
+atlas.paste("white", (700, 700, 800, 800))
 atlas.save(out / "surfaces.png")
 keys.save(out / "keys.png")
 

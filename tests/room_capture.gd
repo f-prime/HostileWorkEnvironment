@@ -52,7 +52,7 @@ func _run() -> void:
 	}
 	if bay:
 		var angle := [Vector3(-7.75, 1.62, -12.35), Vector3(-6.36, 0.82, -15.07)]
-		views = {"accounts-intact": angle, "accounts-dismantled": angle}
+		views = {"accounts-intact": angle, "accounts-team": angle, "accounts-dismantled": angle}
 		camera.fov = 55
 	if "--grounds" in OS.get_cmdline_user_args():
 		var roof := preload("res://remake/roof_access.gd").new()
@@ -71,6 +71,15 @@ func _run() -> void:
 		for i in range(4):
 			views[titles[i]] = [Vector3(centers[i] + 2.2, 5.9, -11), Vector3(centers[i], 5.2, -16)]
 	for title: String in views:
+		var employee: RumbleActor
+		if title == "accounts-team":
+			employee = RumbleActor.new()
+			employee.simulation_enabled = false
+			employee.position = Vector3(-5.08, 0, -15.2)
+			employee.aim_yaw = 2.45
+			world.add_child(employee)
+			employee.process_mode = Node.PROCESS_MODE_DISABLED
+			employee._nameplate.hide()
 		if title == "accounts-dismantled":
 			# Pose the same two live drawer components as recovered debris.
 			for i in 2:
@@ -94,6 +103,8 @@ func _run() -> void:
 			quit(1)
 			return
 		print("ROOM CAPTURE ", path)
+		if employee:
+			employee.free()
 	world.queue_free()
 	await process_frame
 	await process_frame

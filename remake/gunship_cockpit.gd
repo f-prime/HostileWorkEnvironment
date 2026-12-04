@@ -40,11 +40,8 @@ func box(at: Vector3, size: Vector3, color: Color, parent: Node3D = self) -> Mes
 
 
 func round_part(a: Vector3, b: Vector3, radius: float, color: Color, parent: Node3D = self) -> MeshInstance3D:
-	var mesh := CapsuleMesh.new()
-	mesh.radius = radius
-	mesh.height = maxf(radius * 2, a.distance_to(b) + radius)
-	mesh.radial_segments = 12
-	mesh.rings = 4
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(radius * 1.8, a.distance_to(b) + radius, radius * 1.8)
 	var part := solid(parent, mesh, (a+b)*0.5, color)
 	part.basis = Basis(Quaternion(Vector3.UP, a.direction_to(b)))
 	return part
@@ -129,7 +126,7 @@ func _ready() -> void:
 func sleeve(part: MeshInstance3D, elbow: Vector3, hand: Vector3) -> void:
 	part.position = (elbow + hand)*0.5
 	part.basis = Basis(Quaternion(Vector3.UP, elbow.direction_to(hand)))
-	part.scale.y = elbow.distance_to(hand) / (part.mesh.height - part.mesh.radius)
+	part.scale.y = elbow.distance_to(hand) / part.mesh.get_aabb().size.y
 
 
 func update_panel(tilt: Vector2, collective: float, speed: float, height: float) -> void:

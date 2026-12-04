@@ -41,8 +41,8 @@ func _ready() -> void:
 func _finish(color: Color, metal: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
-	material.metallic = metal
-	material.roughness = 0.62
+	material.metallic = metal * 0.2
+	material.roughness = 0.86
 	return material
 
 
@@ -57,7 +57,7 @@ func _tube(radius: float, length: float, y: float, z: float, material: Material)
 	shape.top_radius = radius
 	shape.bottom_radius = radius
 	shape.height = length
-	shape.radial_segments = 12
+	shape.radial_segments = 8
 	shape.rings = 0
 	_piece(shape, Vector3(0, y, z), PI / 2.0, material)
 

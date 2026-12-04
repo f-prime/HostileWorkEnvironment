@@ -22,12 +22,12 @@ const CHAIR_SITES := [Vector3(-34, GROUNDS_Y, -11), Vector3(-35, GROUNDS_Y, 11),
 	Vector3(-31, GROUNDS_Y, 21), Vector3(-29, GROUNDS_Y, -25)]
 const ACTOR_HEIGHT: float = 1.7
 const ACTOR_RADIUS: float = 0.35
-const CREAM: Color = Color("d8d0bd")
-const PETROL: Color = Color("444940")
-const ORANGE: Color = Color("ae9163")
-const INK: Color = Color("302e2a")
-const WOOD: Color = Color("#6a3e27")
-const MINT: Color = Color("969786")
+const CREAM: Color = Color("f0dfbf")
+const PETROL: Color = Color("405963")
+const ORANGE: Color = Color("dc9c55")
+const INK: Color = Color("35333f")
+const WOOD: Color = Color("#956344")
+const MINT: Color = Color("8fbbaa")
 const FLOOR: Color = Color("ddd6c4")
 const TILE_FLOOR: Color = Color("92938a")
 const TILE_WALL: Color = Color("bdbbb0")
@@ -38,16 +38,10 @@ const Catalog = preload("res://remake/weapon_catalog.gd")
 const Yard = preload("res://remake/grounds_finishes.gd")
 const DiscoShader = preload("res://remake/disco_tiles.gdshader")
 # Unique batch keys for the finishes in the ground-floor Accounts bay.
-const BAY_CARPET := Color("#756969")
-const BAY_PAPER := Color("#704248")
-const BAY_WOOL := Color("#716d56")
+const BAY_CARPET := Color("#89829b")
+const BAY_PAPER := Color("#c58f99")
+const BAY_WOOL := Color("#8caaa2")
 const BAY_WOOD := WOOD
-const BAY_FINISHES := {
-	BAY_CARPET: preload("res://assets/office/carpet.png"),
-	BAY_PAPER: preload("res://assets/office/paper.png"),
-	BAY_WOOL: preload("res://assets/office/partition.png"),
-	BAY_WOOD: preload("res://assets/office/walnut.png"),
-}
 
 var spawn_points: Array[Vector3] = []
 var workstation_chairs: Array[Vector3] = []
@@ -602,17 +596,8 @@ func _flush_art() -> void:
 			_disco_material = ShaderMaterial.new()
 			_disco_material.shader = DiscoShader
 			mesh.material = _disco_material
-		if color in Yard.MAPS:
-			mesh.material = Yard.material(color, true)
-		if color in BAY_FINISHES:
-			# World-space UVs keep fibres and wallpaper at the same scale on
-			# differently sized instances in this MultiMesh batch.
-			material.albedo_color = Color.WHITE
-			material.albedo_texture = BAY_FINISHES[color]
-			material.uv1_triplanar = true
-			material.uv1_world_triplanar = true
-			material.uv1_scale = Vector3.ONE * (0.9 if color == BAY_CARPET else 1.8)
-			material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if color in Yard.FINISHES:
+			mesh.material = Yard.material(color)
 		if color in [FLOOR, TILE_FLOOR, TILE_WALL, CEILING]:
 			# Derivative-filtered grout has no coplanar geometry and disappears
 			# before it becomes a distant subpixel grid in either renderer.
@@ -625,7 +610,7 @@ uniform float grout_width = 0.012;
 uniform float grout_contrast = 0.075;
 uniform bool wall_tiles = false;
 uniform bool office_slab = false;
-uniform sampler2D carpet : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec4 carpet : source_color;
 varying vec3 world_position;
 varying vec3 world_normal;
 void vertex() {
@@ -646,10 +631,7 @@ void fragment() {
 	float grout = max(line.x, line.y) * fade * (wall_tiles ? 1.0 : step(0.9, abs(world_normal.y)));
 	ALBEDO = tile_color.rgb * (1.0 - grout * grout_contrast);
 	if (office_slab && world_normal.y > 0.9) {
-		ALBEDO = texture(carpet, surface * 0.9).rgb;
-	}
-	if (office_slab && world_normal.y < -0.9) {
-		ALBEDO *= 0.89 + texture(carpet, surface * 1.8).r * 0.45;
+		ALBEDO = carpet.rgb * (1.0 - grout * 0.09);
 	}
 	ROUGHNESS = wall_tiles ? 0.55 : 0.95;
 	SPECULAR = 0.2;
@@ -660,7 +642,7 @@ void fragment() {
 			floor_material.set_shader_parameter("tile_color", color)
 			if color in [FLOOR, CEILING]:
 				floor_material.set_shader_parameter("office_slab", true)
-				floor_material.set_shader_parameter("carpet", BAY_FINISHES[BAY_CARPET])
+				floor_material.set_shader_parameter("carpet", BAY_CARPET)
 				floor_material.set_shader_parameter("tile_size", Vector2(1.2, 0.6))
 				floor_material.set_shader_parameter("grout_width", 0.007)
 				floor_material.set_shader_parameter("grout_contrast", 0.36)
@@ -831,12 +813,6 @@ func _facade(a: Vector3, b: Vector3) -> void:
 			var mesh := BoxMesh.new()
 			mesh.size = section[1]
 			mesh.material = _plain_material(section[2])
-			if section[2] in BAY_FINISHES:
-				mesh.material.albedo_color = Color.WHITE
-				mesh.material.albedo_texture = BAY_FINISHES[section[2]]
-				mesh.material.uv1_triplanar = true
-				mesh.material.uv1_world_triplanar = true
-				mesh.material.uv1_scale = Vector3.ONE * 1.8
 			part.mesh = mesh
 			part.position.y = section[0]
 			panel.add_child(part)
@@ -853,7 +829,7 @@ func _facade(a: Vector3, b: Vector3) -> void:
 func _facade_trim(panel: Node3D, at: Vector3, size: Vector3, finish: Color) -> void:
 	var shape := BoxMesh.new()
 	shape.size = size
-	shape.material = Yard.material(finish, true)
+	shape.material = Yard.material(finish)
 	var art := MeshInstance3D.new()
 	art.mesh = shape
 	art.position = at
@@ -1413,8 +1389,8 @@ func _build_lighting() -> void:
 	environment.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var haze := ProceduralSkyMaterial.new()
-	haze.sky_top_color = Color("75858e")
-	haze.sky_horizon_color = Color("c6bfb0")
+	haze.sky_top_color = Color("92b7d1")
+	haze.sky_horizon_color = Color("e7d9dc")
 	haze.ground_horizon_color = haze.sky_horizon_color
 	haze.ground_bottom_color = Color("88877f")
 	haze.sun_angle_max = 0
@@ -1423,13 +1399,13 @@ func _build_lighting() -> void:
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("f3eee2")
-	environment.ambient_light_energy = 0.38
+	environment.ambient_light_energy = 0.50
 	if RenderingServer.get_current_rendering_method() == "forward_plus":
 		environment.glow_enabled = true
 		environment.glow_hdr_threshold = 2.0
 		environment.ssao_enabled = true
 		environment.ssao_radius = 0.65
-		environment.ssao_intensity = 1.8
+		environment.ssao_intensity = 1.15
 		environment.ssao_power = 1.3
 		environment.ssao_detail = 0.5
 		environment.ssao_light_affect = 0.4
