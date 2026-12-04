@@ -155,7 +155,9 @@ Manual playtesting is still needed for movement and aiming feel, physical contro
 ### Custom Map Workshop
 
 The separate custom-map editor starts with an empty map and saves drafts under
-`user://custom_maps/`. It does not load or overwrite The Atrium's layout.
+`user://custom_maps/`. It does not load or overwrite The Atrium's layout. Open
+it from the main menu's **Map Editor** button; use **Back to Main Menu** in the
+editor to return to the game lobby.
 
 Open `tools/MapWorkshop.tscn` in Godot and run the current scene, or launch it
 from the repository root:

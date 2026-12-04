@@ -150,6 +150,7 @@ func _create_interface() -> void:
 	title.text = "Map Editor"
 	title.add_theme_font_size_override("font_size", 22)
 	content.add_child(title)
+	_add_button(content, "Back to Main Menu", _return_to_main_menu)
 	_hint.text = "Choose an item, then drag it onto the plan or live 3D view. You can also click the plan to place it. Drag a plan marker to move it; items snap to a 0.5 m grid."
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(_hint)
@@ -577,6 +578,12 @@ func _toggle_preview() -> void:
 	_preview_container.offset_right = -12.0
 	_preview_container.offset_bottom = -12.0
 	_redraw_map()
+
+
+func _return_to_main_menu() -> void:
+	var error := get_tree().change_scene_to_file("res://remake/Rumble.tscn")
+	if error != OK:
+		push_error("Unable to return to the main menu: %s" % error_string(error))
 
 
 func _process(delta: float) -> void:

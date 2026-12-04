@@ -5,6 +5,7 @@ extends CanvasLayer
 ## ammo is the remaining part count; next_part is a human-readable component title.
 
 signal join_requested
+signal map_editor_requested
 signal leave_requested
 signal settings_requested
 signal purchase_requested(kind: String, buy: bool)
@@ -442,6 +443,7 @@ func _build_lobby() -> void:
 	column.add_child(gap)
 	_connect_buttons.append(_button(column, "Join game", func() -> void: join_requested.emit(), true))
 	_connect_buttons.append(_button(column, "Settings", func() -> void: settings_requested.emit()))
+	_connect_buttons.append(_button(column, "Map Editor", func() -> void: map_editor_requested.emit()))
 	_connect_buttons.append(_button(column, "Appearance", _open_lobby_personnel))
 	var identity := _box(column, true)
 	_label(identity, "Playing as", 14, PAPER)

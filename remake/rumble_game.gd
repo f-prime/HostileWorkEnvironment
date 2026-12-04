@@ -241,6 +241,7 @@ func _ready() -> void:
 			_send_action(action, {"index": index, "round": round_number, "desk_y": desk_view.yaw, "desk_p": desk_view.pitch}))
 		ui.name_input.text = menu.player_name
 		ui.join_requested.connect(join_game)
+		ui.map_editor_requested.connect(_open_map_editor)
 		ui.leave_requested.connect(leave_session)
 		ui.settings_requested.connect(menu.open_menu.bind(true))
 		ui.lobby_personnel_opened.connect(func(open: bool) -> void: menu.set_process_input(not open))
@@ -375,6 +376,14 @@ func _now() -> float:
 
 func _nickname() -> String:
 	return ui.name_input.text.strip_edges().left(20) if ui and not ui.name_input.text.strip_edges().is_empty() else "New Employee"
+
+
+func _open_map_editor() -> void:
+	if phase != "lobby" or connecting:
+		return
+	var error := get_tree().change_scene_to_file("res://tools/MapWorkshop.tscn")
+	if error != OK:
+		push_error("Unable to open map editor: %s" % error_string(error))
 
 
 func _start_dedicated_server() -> void:
