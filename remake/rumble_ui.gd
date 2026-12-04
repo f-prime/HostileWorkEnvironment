@@ -48,6 +48,7 @@ var using_controller := false
 var _connect_buttons: Array[Button] = []
 var _cancel: Button
 var _hud: Control
+var _low_health_tint: ColorRect
 var _clock: Label
 var _score: Label
 var _phase: Label
@@ -619,6 +620,16 @@ func _bar(parent: Node, maximum: float) -> ProgressBar:
 
 func _build_hud() -> void:
 	_hud = _screen()
+	# Draw behind the HUD and share its visibility during gameplay.
+	_low_health_tint = ColorRect.new()
+	_low_health_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_low_health_tint.color = Color(0.64, 0.025, 0.045, 0.0)
+	var tint_material := ShaderMaterial.new()
+	tint_material.shader = preload("res://remake/low_health.gdshader")
+	_low_health_tint.material = tint_material
+	_low_health_tint.hide()
+	_hud.add_child(_low_health_tint)
+	_low_health_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var top := _panel(_hud)
 	top.add_theme_stylebox_override("panel", _style(Color("302628df"), INK, 0))
 	_place(top, Vector2(0.5, 0), Vector2(0.5, 0), Vector4(-80, 12, 80, 12))
@@ -1154,8 +1165,19 @@ func show_match() -> void:
 
 
 func update_hud(state: Dictionary) -> void:
-	var health := clampi(int(state.get("health", 100)), 0, 100)
-	var alive := bool(state.get("alive", health > 0))
+	var health_percent := clampf(float(state.get("health", 100.0)), 0.0, 100.0)
+	var health := int(health_percent)
+	var alive := bool(state.get("alive", health_percent > 0.0))
+	var tint_opacity := 0.0
+	if alive:
+		if health_percent < 11.0:
+			tint_opacity = 0.30
+		elif health_percent < 21.0:
+			tint_opacity = 0.21
+		elif health_percent < 31.0:
+			tint_opacity = 0.12
+	_low_health_tint.color.a = tint_opacity
+	_low_health_tint.visible = tint_opacity > 0.0
 	var protected := bool(state.get("protected", false))
 	var charge := clampf(float(state.get("charge", 0.0)), 0.0, 1.0)
 	var seconds := maxi(0, ceili(float(state.get("time", 0.0))))
