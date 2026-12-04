@@ -43,6 +43,48 @@ func geometry(model: Node3D, kind: String, id: String) -> void:
 	expected.free()
 
 
+func check_pickup_focus(actor: RumbleActor) -> void:
+	var props := {}
+	for prop: RumblePickup in game.pickups.values():
+		if prop.kind in ["desk", "phone", "keyboard"]:
+			props[prop.kind] = prop
+	var desk: RumblePickup = props.desk
+	var phone: RumblePickup = props.phone
+	var keyboard: RumblePickup = props.keyboard
+	var original := [desk.position, phone.position, keyboard.position, phone.support_id]
+	var eye := actor.camera.global_position
+	var aim := actor.get_aim_direction()
+	var side := aim.cross(Vector3.UP).normalized()
+	var at := eye + aim * 2.0
+	phone.position += at + side * 0.48 - phone.interaction_point()
+	keyboard.position += at - side * 0.72 - keyboard.interaction_point()
+	await physics_frame
+	await physics_frame
+	check(game._pickup_focus(actor).get("collider") == phone, "near miss selects the better aligned of two small objects")
+	desk.position += eye + aim * 3.0 - desk.interaction_point()
+	phone.support_id = desk.pickup_id
+	await physics_frame
+	await physics_frame
+	check(game._pickup_focus(actor).get("collider") == phone, "aim on a desk still finds its small supply")
+	var wall := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(5, 5, 0.15)
+	collision.shape = box
+	wall.add_child(collision)
+	game.add_child(wall)
+	wall.global_position = eye + aim
+	wall.look_at(eye)
+	await physics_frame
+	await physics_frame
+	check(game._pickup_focus(actor).is_empty(), "pickup assist cannot select objects through a wall")
+	wall.free()
+	desk.position = original[0]
+	phone.position = original[1]
+	keyboard.position = original[2]
+	phone.support_id = original[3]
+
+
 func _run() -> void:
 	var scene = load("res://remake/Rumble.tscn")
 	game = scene.instantiate()
@@ -73,6 +115,7 @@ func _run() -> void:
 	collision.shape = floor_shape
 	floor_body.add_child(collision)
 	game.add_child(floor_body)
+	await check_pickup_focus(actor)
 	var toilet: Node3D
 	for prop in game.pickups.values():
 		if prop.kind == "toilet":

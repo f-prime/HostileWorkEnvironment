@@ -47,6 +47,7 @@ var armed: bool = true:
 var impact_velocity: Vector3 = Vector3.ZERO
 
 var _model: Node3D
+static var _selection_material: StandardMaterial3D
 var _special: String = ""
 var _contacts: Dictionary = {}
 var _victims: Dictionary = {}
@@ -106,6 +107,16 @@ func _ready() -> void:
 
 func is_office_rocket() -> bool:
 	return kind == "rpg" and component_id == "memo"
+
+
+func set_highlight(active: bool) -> void:
+	if not _selection_material:
+		_selection_material = StandardMaterial3D.new()
+		_selection_material.albedo_color = Color(1.0, 0.68, 0.23, 0.32)
+		_selection_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_selection_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for mesh: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_overlay = _selection_material if active else null
 
 
 func enable_handheld_drift() -> void:

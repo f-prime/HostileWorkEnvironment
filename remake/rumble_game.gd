@@ -28,6 +28,9 @@ const GUST_RANGE := 9.0
 const Segway = preload("res://remake/segway.gd")
 var segway := Segway.new()
 const GRAPPLE_REACH := 1.5
+const PICKUP_REACH := 3.4
+const PICKUP_ASSIST_ANGLE := 22.0
+var _pickup_search := SphereShape3D.new()
 const GRAPPLE_BREAK_DISTANCE := 2.1
 const RPG_BLAST_RADIUS := 8.0
 const RPG_FULL_DAMAGE_RADIUS := 2.0
@@ -1401,7 +1404,7 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			_broadcast("combat_event", ["pickup", id, 0, actor.position, prop.kind])
 		"pickup_piece":
 			var piece: RumbleProjectile = projectiles.get(int(payload.get("id", -1)))
-			if not piece or piece.armed or Catalog.FOOD.has(piece.kind) or piece.kind in Catalog.DESK_GRENADES or actor.position.distance_to(piece.position) > 3.4:
+			if not _recoverable(piece) or actor.position.distance_to(piece.position) > PICKUP_REACH:
 				return
 			if not _line_clear(actor.camera.global_position, piece.global_position):
 				return
@@ -1634,7 +1637,7 @@ func _can_reach_pickup(actor: RumbleActor, prop: RumblePickup) -> bool:
 		for z in [-0.45, 0.0, 0.45]:
 			points.append(prop.to_global(bounds.get_center() + Vector3(bounds.size.x * float(x), bounds.size.y * 0.48, bounds.size.z * float(z))))
 	for point in points:
-		if eye.distance_to(point) > 3.4:
+		if eye.distance_to(point) > PICKUP_REACH:
 			continue
 		var query := PhysicsRayQueryParameters3D.create(eye, point, 1 | 4)
 		query.exclude = actor.collision_rids() + _pickup_rids(prop)
@@ -1645,6 +1648,74 @@ func _can_reach_pickup(actor: RumbleActor, prop: RumblePickup) -> bool:
 
 func _pickup_rids(prop: RumblePickup) -> Array[RID]:
 	return prop.collision_rids()
+
+
+func _recoverable(piece: RumbleProjectile) -> bool:
+	return piece != null and not piece.armed and not Catalog.FOOD.has(piece.kind) and piece.kind not in Catalog.DESK_GRENADES
+
+
+func _pickup_focus(actor: RumbleActor) -> Dictionary:
+	var eye := actor.camera.global_position
+	var aim := actor.get_aim_direction()
+	var space := get_world_3d().direct_space_state
+	var layers := 4 | Shot.FLIGHT_LAYER | Shot.DEBRIS_LAYER
+	var ray := PhysicsRayQueryParameters3D.create(eye, eye + aim * PICKUP_REACH, 1 | layers)
+	ray.exclude = actor.collision_rids()
+	var held: RumblePickup = pickups.get(int(held_bodies.get(actor.actor_id, -1)))
+	if held:
+		ray.exclude = ray.exclude + _pickup_rids(held)
+	var direct := space.intersect_ray(ray)
+	var surface := _pickup_for(direct.get("collider"))
+	if surface and (not surface.available or surface.holder_id != 0):
+		surface = null
+	var direct_piece := direct.get("collider") as RumbleProjectile
+	if _recoverable(direct_piece) and actor.position.distance_to(direct_piece.position) <= PICKUP_REACH:
+		return direct
+	if surface and not _shelved_book(surface, direct).is_empty():
+		return direct
+
+	# Gather nearby shapes once, then rank their owners by angle to the crosshair.
+	var nearby := PhysicsShapeQueryParameters3D.new()
+	if _pickup_search.radius != PICKUP_REACH:
+		_pickup_search.radius = PICKUP_REACH
+	nearby.shape = _pickup_search
+	nearby.transform.origin = eye
+	nearby.collision_mask = layers
+	nearby.exclude = ray.exclude
+	var seen := {}
+	var best := direct if surface else {}
+	var best_score := INF
+	for entry in space.intersect_shape(nearby, 256):
+		var prop := _pickup_for(entry.collider)
+		var piece := entry.collider as RumbleProjectile
+		var target: Node3D = prop if prop else piece
+		if not target or seen.has(target):
+			continue
+		seen[target] = true
+		if prop:
+			if not prop.available or prop.holder_id != 0:
+				continue
+			# A desktop hit can yield to an item sitting on that desktop.
+			if surface and prop.support_id != surface.pickup_id and not (prop.dynamic_drop and prop.interaction_point().distance_to(direct.position) < 0.65):
+				continue
+		elif not _recoverable(piece) or actor.position.distance_to(piece.position) > PICKUP_REACH:
+			continue
+		var point := prop.interaction_point() if prop else piece.global_position
+		var offset := point - eye
+		var distance := offset.length()
+		var alignment := aim.dot(offset.normalized())
+		if distance > PICKUP_REACH or alignment < cos(deg_to_rad(PICKUP_ASSIST_ANGLE)):
+			continue
+		var score := 1.0 - alignment + distance * 0.001
+		if score >= best_score:
+			continue
+		ray.to = point
+		var blocker := space.intersect_ray(ray).get("collider") as Node3D
+		if blocker and blocker != target and (not prop or _pickup_for(blocker) != prop):
+			continue
+		best_score = score
+		best = {"collider": target}
+	return best
 
 
 func _pickup_for(collider: Object) -> RumblePickup:
@@ -3059,24 +3130,21 @@ func _update_local_ui(delta: float) -> void:
 		local_charge = -1.0
 	var selected: RumblePickup
 	hovered_book = ""
-	hovered_piece = null
+	var selected_piece: RumbleProjectile
 	var roof_action := roof.interaction(actor) if _input_active() and actor.health > 0.0 else ""
 	if _input_active() and actor.health > 0.0 and roof_action.is_empty() and actor.weapon_kind != "helicopter_key":
-		var from := actor.camera.global_position
-		var query := PhysicsRayQueryParameters3D.create(from, from + actor.get_aim_direction() * 3.4, 1 | 4 | Shot.FLIGHT_LAYER | Shot.DEBRIS_LAYER)
-		query.exclude = actor.collision_rids()
-		var held: RumblePickup = pickups.get(int(held_bodies.get(actor.actor_id, -1)))
-		if held:
-			query.exclude = actor.collision_rids() + _pickup_rids(held)
-		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		var hit := _pickup_focus(actor)
 		selected = _pickup_for(hit.get("collider"))
 		if selected and (selected.holder_id != 0 or not selected.available):
 			selected = null
 		if selected:
 			hovered_book = _shelved_book(selected, hit)
-		hovered_piece = hit.get("collider") as RumbleProjectile
-		if hovered_piece and (hovered_piece.armed or Catalog.FOOD.has(hovered_piece.kind) or hovered_piece.kind in Catalog.DESK_GRENADES):
-			hovered_piece = null
+		selected_piece = hit.get("collider") as RumbleProjectile
+	if is_instance_valid(hovered_piece) and hovered_piece != selected_piece:
+		hovered_piece.set_highlight(false)
+	if selected_piece and selected_piece != hovered_piece:
+		selected_piece.set_highlight(true)
+	hovered_piece = selected_piece
 	if selected != hovered:
 		if is_instance_valid(hovered):
 			hovered.set_highlight(false)
