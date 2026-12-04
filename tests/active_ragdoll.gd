@@ -45,7 +45,10 @@ func run() -> void:
 	print("Idle feet: ", actor.global_position, " up: ", state[0][0].basis.y)
 	check(actor.global_position.distance_to(Vector3.ZERO) < 0.35 and state[0][0].basis.y.y > 0.9, "10s upright idle")
 	check(state.size() == 11 and actor.collision_rids().size() == 11, "11 collidable rigid limbs")
+	var idle_view_position: Vector3 = actor._view.position
+	var idle_view_rotation: Vector3 = actor._view.rotation
 	await frames(3, {"move": Vector2.RIGHT})
+	check(actor._view.position.is_equal_approx(idle_view_position) and actor._view.rotation.is_equal_approx(idle_view_rotation), "first-person view stays steady while walking")
 	check(actor.velocity.x > 3.5, "walk picks up speed within three ticks")
 	check(actor._rig.gait_speed < actor.velocity.x, "gait eases into a sudden speed change")
 	await frames(27, {"move": Vector2.RIGHT})

@@ -124,7 +124,6 @@ var _protection_ring: MeshInstance3D
 var _component_roots: Array[Dictionary] = []
 var _charge_material: StandardMaterial3D
 var _highlighted_component: String = ""
-var _phase: float = 0.0
 var _action: String = ""
 var _action_left: float = 0.0
 var _action_duration: float = 0.38
@@ -518,7 +517,7 @@ func reset_at(pos: Vector3) -> void:
 	remove_meta("charging")
 	remove_meta("charge_progress")
 	_impact = 0.0
-	_phase = 0.0
+	_camera_gait_speed = 0.0
 	set_pose(pos, aim_yaw, 0.0)
 	if is_instance_valid(_avatar):
 		_update_visibility()
@@ -717,9 +716,6 @@ func _process(delta: float) -> void:
 	var speed := Vector2(velocity.x, velocity.z).length()
 	var gait_target := speed if health > 0.0 and motor_enabled else 0.0
 	_camera_gait_speed = lerpf(_camera_gait_speed, gait_target, 1.0 - exp(-delta * ActiveRagdoll.GAIT_RESPONSE))
-	_phase = fposmod(_phase + delta * ActiveRagdoll.gait_rate(_camera_gait_speed), TAU)
-	var stride := clampf(_camera_gait_speed / RUN_SPEED, 0.0, 1.0)
-	var wave := sin(_phase) * stride
 	var action := sin((1.0 - _action_left / _action_duration) * PI) if _action_left > 0.0 else 0.0
 	# Metadata is authoritative when present; charge events also work before main wires it.
 	var charging := bool(get_meta("charging", false)) if has_meta("charging") else _action == "charge"
@@ -790,8 +786,8 @@ func _process(delta: float) -> void:
 	camera.rotation = Vector3(aim_pitch + _launcher_kick * motion, aim_yaw, sin(_impact * 15.0) * _impact * 0.025 * motion)
 	_launcher_kick = move_toward(_launcher_kick, 0.0, delta * 0.45)
 	camera.fov = lerpf(camera.fov, clampf(_base_fov + maxf(_camera_gait_speed - WALK_SPEED, 0.0) * 1.1 * motion, 60.0, 120.0), 1.0 - exp(-delta * 8.0))
-	_view.position = Vector3(wave * 0.012, absf(cos(_phase)) * stride * 0.012, _impact * 0.045) * motion
-	_view.rotation = Vector3(0.0, 0.0, wave * 0.015 * motion)
+	_view.position = Vector3(0.0, 0.0, _impact * 0.045) * motion
+	_view.rotation = Vector3.ZERO
 	# Keep readable held poses with reduced motion, without shake or camera aim changes.
 	_view.position += Vector3(-0.075, 0.015, -0.15) * shove * gesture
 	_view.rotation += Vector3(-0.06, 0.0, -0.08) * shove * gesture
