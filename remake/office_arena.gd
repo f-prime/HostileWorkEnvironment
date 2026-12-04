@@ -1056,9 +1056,14 @@ func _build_roof_stairwell() -> void:
 		_box(Vector3(-20.7, GROUNDS_Y + 1.5, z + side * 1.8), Vector3(4.6, 3, 0.18), DISCO_TILE, true)
 	_box(Vector3(-23, GROUNDS_Y + 1.5, z), Vector3(0.18, 3, 3.6), DISCO_TILE, true)
 	_box(Vector3(19.4, ROOF_Y + 0.65, z), Vector3(0.18, 1.3, 3.6), DISCO_TILE, true)
-	_box(Vector3(17.1, ROOF_Y - 0.1, -19), Vector3(4.6, 0.2, 3.6), DISCO_TILE, true)
+	# Span only the gap from the top landing to the outside face of the facade.
+	var bridge_start := z + 1.8
+	var bridge_end := -18.0 - 0.09
+	var bridge_z := (bridge_start + bridge_end) * 0.5
+	var bridge_length := bridge_end - bridge_start
+	_box(Vector3(17.1, ROOF_Y - 0.1, bridge_z), Vector3(4.6, 0.2, bridge_length), DISCO_TILE, true)
 	for x_edge in [14.8, 19.4]:
-		_box(Vector3(x_edge, ROOF_Y + 0.6, -19), Vector3(0.12, 1.2, 3.6), DISCO_TILE, true)
+		_box(Vector3(x_edge, ROOF_Y + 0.6, bridge_z), Vector3(0.12, 1.2, bridge_length), DISCO_TILE, true)
 
 
 func set_disco_animation(active: bool) -> void:

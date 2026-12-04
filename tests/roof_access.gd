@@ -44,6 +44,15 @@ func _run() -> void:
 		Vector3(17.1, top, -16.5)])
 	for index in stairs.size() - 1:
 		check(game.arena._clear(stairs[index], stairs[index + 1]), "Stairwell segment %d has support and player clearance" % index)
+	check(game.arena._clear(stairs[-1], stairs[-2]), "Roof exit has support and clearance on the return trip")
+	var shell: Array[RID] = []
+	for panel in game.arena.exterior_panels:
+		shell.append(panel.get_rid())
+	for x in [14.8, 17.1, 19.4]:
+		var at := Vector3(x, top, -17.8)
+		var probe := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.5, at + Vector3.DOWN * 0.3, 1, shell)
+		check(game.get_world_3d().direct_space_state.intersect_ray(probe).is_empty(),
+			"Stair landing and rails stay outside the office roof at x=%s" % x)
 	check(game.roof.flight_at.is_equal_approx(RumbleArena.HELIPAD_CENTER), "Helicopter parks at the painted helipad center")
 	var flashes := game.menu.reduced_flashes
 	var motion := game.menu.reduced_motion
