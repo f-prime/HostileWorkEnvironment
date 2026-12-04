@@ -195,6 +195,8 @@ func _ready() -> void:
 	_punch_shape.radius = RumbleActor.PUNCH_ARM_RADIUS
 	_punch_shape.height = RumbleActor.PUNCH_ARM_LENGTH
 	_register_inputs()
+	if music and music.stream is AudioStreamMP3:
+		(music.stream as AudioStreamMP3).loop = true
 	# This game is a server-authoritative star, never a client-to-client relay.
 	(multiplayer as SceneMultiplayer).server_relay = false
 	var args := OS.get_cmdline_user_args()

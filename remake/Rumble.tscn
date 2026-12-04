@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://remake/rumble_game.gd" id="1"]
-[ext_resource type="AudioStream" path="res://assets/audio/music/mandatory_overtime.ogg" id="2"]
+[ext_resource type="AudioStream" path="res://assets/audio/music/hostileworkenvironmentsong.mp3" id="2"]
 
 [node name="Rumble" type="Node3D"]
 script = ExtResource("1")
