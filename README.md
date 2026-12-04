@@ -171,10 +171,11 @@ prop or structure type, then drag its labeled button onto either view, or click
 the plan to place it. Drag plan markers to move them; changes appear in the 3D
 view as you edit. Items snap to a half-metre grid. Select a marker before using
 **Rotate** or **Delete**. **Undo / Redo** and Ctrl+Z / Ctrl+Y revert edits.
-Choose a floor from the **Floor to edit** menu; add a staircase between each
-pair of floors. **Expand 3D Preview** enlarges the live view. **Validate Map**
-checks map bounds, fixture overlaps, stair connections, and the minimum of two
-combat spawns.
+Choose a floor from **Floor to edit**. **Show other floors** overlays the
+remaining levels as faded markers for alignment; only the selected level is
+editable. Add a staircase between each pair of floors. **Expand 3D Preview**
+enlarges the live view. **Validate Map** checks map bounds, fixture overlaps,
+stair connections, and the minimum of two combat spawns.
 **Save As** and **Load Another Map** use independent
 custom-map files in the Godot user data directory; Ctrl+S saves the current
 draft.

@@ -61,6 +61,7 @@ var _floor_index := 0
 var _objects: Array[Dictionary] = []
 var _structure: Array[Dictionary] = []
 var _palette: Array[String] = []
+var _show_other_floors := true
 var _selected_object := -1
 var _selected_structure := -1
 var _dragging := false
@@ -83,6 +84,7 @@ var _depth_field := SpinBox.new()
 var _palette_picker := OptionButton.new()
 var _drag_source := PaletteDragButton.new()
 var _floor_picker := OptionButton.new()
+var _other_floors_toggle := CheckButton.new()
 var _preview_button := Button.new()
 var _preview_container := PreviewDropContainer.new()
 var _preview_viewport := SubViewport.new()
@@ -158,7 +160,11 @@ func _create_interface() -> void:
 	title.add_theme_font_size_override("font_size", 22)
 	content.add_child(title)
 	_add_button(content, "Back to Main Menu", _return_to_main_menu)
-	_hint.text = "Choose an item, then drag it onto the plan or live 3D view. You can also click the plan to place it. Drag a plan marker to move it; items snap to a 0.5 m grid."
+	_hint.text = (
+		"Choose an item, drag it onto either view, or click the plan to place it. "
+		+ "Plan markers can be dragged; items snap to a 0.5 m grid. "
+		+ "Other floors appear faded for alignment; only the selected floor is editable."
+	)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(_hint)
 	content.add_child(HSeparator.new())
@@ -196,6 +202,11 @@ func _create_interface() -> void:
 	_floor_picker.select(0)
 	_floor_picker.item_selected.connect(_set_floor)
 	content.add_child(_floor_picker)
+	_other_floors_toggle.text = "Show other floors"
+	_other_floors_toggle.tooltip_text = "Ghost other levels (orange below, blue above); only the selected level is editable."
+	_other_floors_toggle.button_pressed = _show_other_floors
+	_other_floors_toggle.toggled.connect(_set_other_floors_visible)
+	content.add_child(_other_floors_toggle)
 	content.add_child(HSeparator.new())
 	_add_section(content, "PLACE AND EDIT")
 	content.add_child(_label("Item to place"))
@@ -333,9 +344,16 @@ func _draw_plan_rect(center: Vector2, dimensions: Vector2, color: Color, filled 
 
 
 func _draw_structure() -> void:
+	for floor_index in FLOOR_COUNT:
+		if floor_index != _floor_index and _plan_shows_floor(floor_index):
+			_draw_structure_floor(floor_index)
+	_draw_structure_floor(_floor_index)
+
+
+func _draw_structure_floor(floor_index: int) -> void:
 	for index in _structure.size():
 		var piece: Dictionary = _structure[index]
-		if not _structure_on_floor(piece):
+		if _structure_floor_index(piece) != floor_index:
 			continue
 		var center: Vector3 = piece.position
 		var size: Vector3 = piece.size
@@ -345,20 +363,31 @@ func _draw_structure() -> void:
 			"rail": Color("81c9d0"),
 			"door": Color("70b49e"),
 		}.get(piece.kind, Color("d7d0c3"))
-		if index == _selected_structure:
+		if floor_index != _floor_index:
+			color = _ghost_floor_color(floor_index)
+		elif index == _selected_structure:
 			color = Color("ffca80")
 		_draw_rotated_rect(Vector2(center.x, center.z), half, float(piece.yaw), color)
 
 
 func _draw_objects() -> void:
+	for floor_index in FLOOR_COUNT:
+		if floor_index != _floor_index and _plan_shows_floor(floor_index):
+			_draw_objects_floor(floor_index)
+	_draw_objects_floor(_floor_index)
+
+
+func _draw_objects_floor(floor_index: int) -> void:
 	for index in _objects.size():
 		var entry: Dictionary = _objects[index]
 		var at: Vector3 = entry.position
-		if not is_equal_approx(at.y, _floor_y()):
+		if _object_floor_index(at) != floor_index:
 			continue
 		var point := _map_point(Vector2(at.x, at.z))
 		var color := Color("78d0aa") if entry.kind == "spawn" else Color("afa1c8")
-		if index == _selected_object:
+		if floor_index != _floor_index:
+			color = _ghost_floor_color(floor_index)
+		elif index == _selected_object:
 			color = Color("ffca80")
 		if entry.kind == "spawn":
 			_plan.draw_circle(point, 7.0, color)
@@ -527,9 +556,25 @@ func _inside_map(at: Vector3) -> bool:
 
 
 func _structure_on_floor(piece: Dictionary) -> bool:
+	return _structure_floor_index(piece) == _floor_index
+
+
+func _structure_floor_index(piece: Dictionary) -> int:
 	var at: Vector3 = piece.position
-	var half_height: float = piece.size.y * 0.5
-	return at.y - half_height <= _floor_y() + 0.05 and at.y + half_height >= _floor_y() - 0.01
+	var floor_bottom: float = at.y - piece.size.y * 0.5
+	return roundi(floor_bottom / FLOOR_HEIGHT)
+
+
+func _object_floor_index(at: Vector3) -> int:
+	return roundi(at.y / FLOOR_HEIGHT)
+
+
+func _plan_shows_floor(floor_index: int) -> bool:
+	return floor_index == _floor_index or _show_other_floors
+
+
+func _ghost_floor_color(floor_index: int) -> Color:
+	return Color(0.35, 0.72, 0.95, 0.42) if floor_index > _floor_index else Color(1.0, 0.62, 0.32, 0.42)
 
 
 func _floor_y() -> float:
@@ -541,6 +586,11 @@ func _set_floor(floor_index: int) -> void:
 	_selected_object = -1
 	_selected_structure = -1
 	_refresh_status()
+	_redraw_map()
+
+
+func _set_other_floors_visible(visible: bool) -> void:
+	_show_other_floors = visible
 	_redraw_map()
 
 
