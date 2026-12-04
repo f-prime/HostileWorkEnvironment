@@ -237,6 +237,12 @@ func _create_interface() -> void:
 	_add_button(save_row, "Save As", _show_save_dialog)
 	content.add_child(save_row)
 	_add_button(content, "Publish Map File", _publish_map)
+	var publish_note := _label(
+		"Published maps are saved locally. To make one playable online, copy its .cfg file "
+		+ "to the dedicated server's user://custom_maps/published/ folder and restart the server."
+	)
+	publish_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(publish_note)
 	_add_button(content, "Load Another Map", _show_load_dialog)
 	_status.custom_minimum_size.x = SIDEBAR_WIDTH - 48.0
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -925,7 +931,10 @@ func _publish_map() -> void:
 	if error != OK:
 		_status.text = "Could not publish map file: %s" % error_string(error)
 		return
-	_status.text = "Published %s. Copy this file to the dedicated server's custom map library." % path
+	_status.text = (
+		"Published %s locally. Copy it to the dedicated server's user://custom_maps/published/ "
+		+ "folder and restart the server to make it playable."
+	) % path
 
 
 func _load_map(path: String) -> void:
