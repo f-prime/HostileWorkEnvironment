@@ -3,9 +3,9 @@ extends Node3D
 
 const PELVIS_HEIGHT := 0.80
 # Ground traction in m/s². Counter-strafing bites harder than a normal start.
-const GROUND_ACCEL := 85.0
-const GROUND_BRAKE := 150.0
-const COUNTER_STRAFE := 180.0
+const GROUND_ACCEL := 50.0
+const GROUND_BRAKE := 80.0
+const COUNTER_STRAFE := 105.0
 const WALKABLE_NORMAL_Y := 0.62
 const STEP_CLEARANCE := 0.46
 ## Snappy jump: a quick rise and a firmer fall, with stored presses and a short
@@ -16,9 +16,9 @@ const EXTRA_DESCENT_GRAVITY := 24.0
 const JUMP_BUFFER := 0.12
 const COYOTE_TIME := 0.10
 const RUN_SPEED := 7.2
-const GAIT_RESPONSE := 12.0
-const GAIT_BASE_RATE := 2.9
-const GAIT_RATE_PER_SPEED := 1.55
+const GAIT_RESPONSE := 7.0
+const GAIT_BASE_RATE := 2.4
+const GAIT_RATE_PER_SPEED := 1.3
 var bodies: Array[RigidBody3D] = []
 var rest: Array[Vector3] = []
 var targets: Array = []
@@ -399,9 +399,9 @@ func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, rid
 		if riding:
 			pitch = -0.85 if i in [3, 4, 5, 6] else 0.0
 		elif i >= 7:
-			pitch = sin(phase + (PI if i >= 9 else 0.0)) * stride * 0.65
+			pitch = sin(phase + (PI if i >= 9 else 0.0)) * stride * 0.48
 		elif i >= 3:
-			pitch = -sin(phase + (PI if i >= 5 else 0.0)) * stride * 0.4
+			pitch = -sin(phase + (PI if i >= 5 else 0.0)) * stride * 0.30
 		var desired := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
 		var error := (desired * body.global_basis.inverse()).get_rotation_quaternion().normalized()
 		if error.w < 0.0:
