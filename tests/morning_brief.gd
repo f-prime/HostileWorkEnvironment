@@ -110,6 +110,7 @@ func run() -> void:
 	check(game.map_id == "office" and game.next_map == "annex" and game.phase == "running",
 		"the closing vote selects The Atrium for the next round only")
 	check_health_tint(game.ui)
+	check_damage_pulse(game, actor)
 	game._finish_round()
 	game._process(game.remaining)
 	await physics_frame
@@ -306,10 +307,36 @@ func check_health_tint(ui: RumbleUI) -> void:
 	ui.update_hud({"health": 0.0})
 	check(not tint.is_visible_in_tree(), "the tint clears on knockout")
 	ui.update_hud({"health": 50.0})
-	check(tint.is_visible_in_tree() and tint.color.a < previous_opacity,
-		"recovering health brings back a lighter tint")
+	check(tint.is_visible_in_tree() and tint.color.a >= 0.2 and tint.color.a < previous_opacity,
+		"the first tint is clearly visible and lighter than the critical level")
 	ui.update_hud({"health": 51.0})
 	check(not tint.is_visible_in_tree(), "healing to 51% clears the tint")
+	ui.update_hud({})
+
+
+func check_damage_pulse(game: Node, actor: RumbleActor) -> void:
+	var ui: RumbleUI = game.ui
+	var tint := ui._low_health_tint
+	var saved_reduced_flashes: bool = game.menu.reduced_flashes
+	game.menu.reduced_flashes = false
+	game.combat_event("hit", 0, actor.actor_id, actor.position, "crash")
+	check(tint.is_visible_in_tree() and tint.color.a > 0.5,
+		"a local hit without an attacker pulses the screen even at full health")
+	if ui._damage_pulse_tween != null:
+		ui._damage_pulse_tween.custom_step(0.5)
+	check(not tint.is_visible_in_tree(), "the pulse fades out at full health")
+	ui.update_hud({"health": 10.0})
+	var critical_opacity := tint.color.a
+	ui.damage_feedback(Vector2.RIGHT)
+	check(tint.color.a > critical_opacity, "the pulse stands out over the strongest health tint")
+	if ui._damage_pulse_tween != null:
+		ui._damage_pulse_tween.custom_step(0.5)
+	check(is_equal_approx(tint.color.a, critical_opacity), "the pulse fades back to the health tint")
+	game.menu.reduced_flashes = true
+	ui.damage_feedback(Vector2.LEFT)
+	check(is_equal_approx(tint.color.a, critical_opacity) and ui._crosshair.damage_direction == Vector2.LEFT,
+		"Reduced Flashes preserves the directional cue without adding a pulse")
+	game.menu.reduced_flashes = saved_reduced_flashes
 	ui.update_hud({})
 
 
