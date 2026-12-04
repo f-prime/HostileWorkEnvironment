@@ -1176,6 +1176,10 @@ func update_hud(state: Dictionary) -> void:
 			tint_opacity = 0.21
 		elif health_percent < 31.0:
 			tint_opacity = 0.12
+		elif health_percent < 41.0:
+			tint_opacity = 0.08
+		elif health_percent < 51.0:
+			tint_opacity = 0.05
 	_low_health_tint.color.a = tint_opacity
 	_low_health_tint.visible = tint_opacity > 0.0
 	var protected := bool(state.get("protected", false))

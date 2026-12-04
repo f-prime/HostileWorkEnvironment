@@ -109,6 +109,7 @@ func run() -> void:
 	game._process(game.remaining)
 	check(game.map_id == "office" and game.next_map == "annex" and game.phase == "running",
 		"the closing vote selects The Atrium for the next round only")
+	check_health_tint(game.ui)
 	game._finish_round()
 	game._process(game.remaining)
 	await physics_frame
@@ -289,6 +290,27 @@ func run() -> void:
 	await process_frame
 	print("MORNING BRIEF: ", "PASS" if failures == 0 else "%d failures" % failures)
 	quit(int(failures != 0))
+
+
+func check_health_tint(ui: RumbleUI) -> void:
+	var tint := ui._low_health_tint
+	var previous_opacity := 0.0
+	for threshold in [51.0, 41.0, 31.0, 21.0, 11.0]:
+		ui.update_hud({"health": threshold})
+		check(is_equal_approx(tint.color.a, previous_opacity),
+			"exactly %s%% health keeps the previous tint level" % threshold)
+		ui.update_hud({"health": threshold - 0.1})
+		check(tint.is_visible_in_tree() and tint.color.a > previous_opacity,
+			"just below %s%% health deepens the tint" % threshold)
+		previous_opacity = tint.color.a
+	ui.update_hud({"health": 0.0})
+	check(not tint.is_visible_in_tree(), "the tint clears on knockout")
+	ui.update_hud({"health": 50.0})
+	check(tint.is_visible_in_tree() and tint.color.a < previous_opacity,
+		"recovering health brings back a lighter tint")
+	ui.update_hud({"health": 51.0})
+	check(not tint.is_visible_in_tree(), "healing to 51% clears the tint")
+	ui.update_hud({})
 
 
 func click_plan_at(workshop: Node3D, at: Vector2) -> void:
