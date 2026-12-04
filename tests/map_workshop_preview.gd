@@ -15,6 +15,8 @@ func _run() -> void:
 	var preview_container: Control = editor.get("_preview_container")
 	var starting_count: int = editor.get("_objects").size()
 	check(preview_container.visible, "3D preview stays visible while editing")
+	check(plan.size.x > preview_container.size.x,
+		"floor plan gets more workspace than the live 3D preview")
 	check(plan.call("_can_drop_data", Vector2.ZERO, {"kind": "chair"}),
 		"plan accepts a dragged palette item")
 	plan.call("_drop_data", plan.size * 0.5, {"kind": "chair"})

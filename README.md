@@ -166,10 +166,10 @@ from the repository root:
 godot --path . res://tools/MapWorkshop.tscn
 ```
 
-The overhead plan and live 3D view are shown side by side. Choose a prop or
-structure type, then drag its labeled button onto either view, or click the
-plan to place it. Drag plan markers to move them; changes appear in the 3D view
-as you edit. Items snap to a half-metre grid. Select a marker before using
+The overhead plan gets the larger pane, with a live 3D view beside it. Choose a
+prop or structure type, then drag its labeled button onto either view, or click
+the plan to place it. Drag plan markers to move them; changes appear in the 3D
+view as you edit. Items snap to a half-metre grid. Select a marker before using
 **Rotate** or **Delete**. **Undo / Redo** and Ctrl+Z / Ctrl+Y revert edits.
 Choose a floor from the **Floor to edit** menu; add a staircase between each
 pair of floors. **Expand 3D Preview** enlarges the live view. **Validate Map**

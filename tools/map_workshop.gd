@@ -7,6 +7,13 @@ const FLOOR_HEIGHT := 3.6
 const FLOOR_COUNT := 3
 const DEFAULT_SAVE_PATH := "user://custom_maps/new_map.cfg"
 const SIDEBAR_WIDTH := 320.0
+const PLAN_SHARE := 0.58
+const SPLIT_GAP := 8.0
+const CANVAS_RIGHT_MARGIN := 12.0
+const SPLIT_OFFSET := (
+	(SIDEBAR_WIDTH + SPLIT_GAP) * (1.0 - PLAN_SHARE)
+	- CANVAS_RIGHT_MARGIN * PLAN_SHARE
+)
 const EXCLUDED_KINDS := [
 	"helicopter_key", "cuck_chair", "helicopter_wreck", "rpg", "chainsaw",
 	"felled_tree", "leaf_blower", "smoke_grenade", "explosive_grenade",
@@ -99,11 +106,11 @@ func _create_interface() -> void:
 	add_child(overlay)
 
 	_plan.editor = self
-	_plan.anchor_right = 0.5
+	_plan.anchor_right = PLAN_SHARE
 	_plan.anchor_bottom = 1.0
 	_plan.offset_left = SIDEBAR_WIDTH + 8.0
 	_plan.offset_top = 12.0
-	_plan.offset_right = -4.0
+	_plan.offset_right = SPLIT_OFFSET
 	_plan.offset_bottom = -12.0
 	_plan.mouse_filter = Control.MOUSE_FILTER_STOP
 	_plan.gui_input.connect(_on_plan_input)
@@ -111,10 +118,10 @@ func _create_interface() -> void:
 	overlay.add_child(_plan)
 
 	_preview_container.editor = self
-	_preview_container.anchor_left = 0.5
+	_preview_container.anchor_left = PLAN_SHARE
 	_preview_container.anchor_right = 1.0
 	_preview_container.anchor_bottom = 1.0
-	_preview_container.offset_left = 4.0
+	_preview_container.offset_left = SPLIT_OFFSET + SPLIT_GAP
 	_preview_container.offset_top = 12.0
 	_preview_container.offset_right = -12.0
 	_preview_container.offset_bottom = -12.0
@@ -569,8 +576,8 @@ func _toggle_preview() -> void:
 		_preview_container.offset_left = SIDEBAR_WIDTH + 8.0
 		_preview_button.text = "Back to Split View"
 	else:
-		_preview_container.anchor_left = 0.5
-		_preview_container.offset_left = 4.0
+		_preview_container.anchor_left = PLAN_SHARE
+		_preview_container.offset_left = SPLIT_OFFSET + SPLIT_GAP
 		_preview_button.text = "Expand 3D Preview"
 	_preview_container.anchor_right = 1.0
 	_preview_container.anchor_bottom = 1.0
