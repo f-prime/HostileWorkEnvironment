@@ -152,6 +152,32 @@ Room captures write `/tmp/opencode/component-room-*.png` for the restroom, confe
 
 Manual playtesting is still needed for movement and aiming feel, physical controller input/rebinding, menu focus, audio balance/spatial cues, and real network latency, jitter, and packet loss. Inspect both full-size and compact UI and play complete rounds with humans on both floors.
 
+### Custom Map Workshop
+
+The separate custom-map editor starts with an empty map and saves drafts under
+`user://custom_maps/`. It does not load or overwrite The Atrium's layout.
+
+Open `tools/MapWorkshop.tscn` in Godot and run the current scene, or launch it
+from the repository root:
+
+```bash
+godot --path . res://tools/MapWorkshop.tscn
+```
+
+Choose a prop or structure type and click the overhead plan to place it. Drag
+markers to move them; **Rotate** and **Delete** act on the selection. **Undo /
+Redo** and Ctrl+Z / Ctrl+Y revert edits. **Level** cycles among three floors;
+add a staircase between each pair of floors. **3D Preview** rebuilds the layout
+with the game's furnishing models, floors, staircases, and solid walls.
+**Validate** checks map bounds, fixture overlaps, stair connections, and the
+minimum of two combat spawns. **Save As** and **Load** use independent
+custom-map files in the Godot user data directory; Ctrl+S saves the current
+draft.
+
+These are authoring drafts, not yet selectable multiplayer maps. The current
+game still loads its built-in maps; promoting a draft to a playable map requires
+connecting its saved data to the runtime map and multiplayer selection systems.
+
 ### The Atrium Blockout Workshop
 
 Open `tools/AnnexWorkshop.tscn` and run the current scene in Godot, or run `godot --path . res://tools/AnnexWorkshop.tscn`. The workshop is a local authoring tool; multiplayer matches never load it. When a saved layout exists, the workshop opens it, otherwise it starts from the current Atrium design.
