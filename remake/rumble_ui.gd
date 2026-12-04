@@ -97,8 +97,10 @@ var _personnel_editor: PersonnelEditor
 var _lobby_personnel: Control
 var _lobby_editor: PersonnelEditor
 var _vote_panel: PanelContainer
+var _vote_column: BoxContainer
 var _vote_buttons: Dictionary = {}
 var _vote_status: Label
+var _custom_maps: Dictionary = {}
 var _buy_buttons := {}
 var _owned := PackedStringArray()
 var _transcript: RichTextLabel
@@ -942,19 +944,35 @@ func _show_workstation_app(app: String) -> void:
 func _build_map_vote(parent: Control) -> void:
 	_vote_panel = _panel(parent)
 	_vote_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var column := _box(_vote_panel)
-	_label(column, "Next Quarter / Map Vote", 26)
-	_wrap(_label(column, "Optional. Click your selection again to retract it. No votes means a random map.", 16, MUTED))
-	for option: String in ArenaBallot.MAPS.keys() + ArenaBallot.SPECIAL.keys():
-		_vote_buttons[option] = _button(column, "", func() -> void: map_vote_requested.emit(option))
-	_vote_status = _label(column, "", 16, MUTED)
+	_vote_column = _box(_vote_panel)
+	_label(_vote_column, "Next Quarter / Map Vote", 26)
+	_wrap(_label(_vote_column, "Optional. Click your selection again to retract it. No votes means a random map.", 16, MUTED))
+	_rebuild_map_vote_buttons()
+	_vote_status = _label(_vote_column, "", 16, MUTED)
+
+
+func set_custom_maps(custom_maps: Dictionary) -> void:
+	_custom_maps = custom_maps.duplicate(true)
+	_rebuild_map_vote_buttons()
+
+
+func _rebuild_map_vote_buttons() -> void:
+	if _vote_column == null:
+		return
+	for button: Button in _vote_buttons.values():
+		_vote_column.remove_child(button)
+		button.queue_free()
+	_vote_buttons.clear()
+	for option: String in ArenaBallot.available_maps(_custom_maps).keys() + ArenaBallot.SPECIAL.keys():
+		_vote_buttons[option] = _button(_vote_column, "", func() -> void: map_vote_requested.emit(option))
 
 
 func update_map_vote(current: String, counts: Dictionary, selection: String) -> void:
+	var maps := ArenaBallot.available_maps(_custom_maps)
 	for option: String in _vote_buttons:
-		var title: String = ArenaBallot.MAPS[option] if ArenaBallot.MAPS.has(option) else ArenaBallot.SPECIAL[option]
+		var title: String = str(maps.get(option, ArenaBallot.SPECIAL.get(option, "Unknown map")))
 		if option == "stay":
-			title += " · " + ArenaBallot.MAPS[current]
+			title += " · " + str(maps.get(current, current))
 		var button: Button = _vote_buttons[option]
 		button.visible = option != current
 		button.text = "%s%s   ·   %d" % ["✓ " if option == selection else "", title, counts.get(option, 0)]

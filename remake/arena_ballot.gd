@@ -4,9 +4,17 @@ const MAPS := {"office": "Hostile HQ", "annex": "The Atrium", "junkyard": "Doris
 const SPECIAL := {"stay": "Stay Here", "random": "Random"}
 
 
-static func tally(votes: Dictionary) -> Dictionary:
+static func available_maps(custom_maps: Dictionary = {}) -> Dictionary:
+	var maps := MAPS.duplicate()
+	for id: String in custom_maps:
+		var entry: Variant = custom_maps[id]
+		maps[id] = str(entry.get("name", id)) if entry is Dictionary else str(entry)
+	return maps
+
+
+static func tally(votes: Dictionary, custom_maps: Dictionary = {}) -> Dictionary:
 	var counts := {}
-	for option in MAPS.keys() + SPECIAL.keys():
+	for option in available_maps(custom_maps).keys() + SPECIAL.keys():
 		counts[option] = 0
 	for option in votes.values():
 		if counts.has(option):
@@ -14,8 +22,9 @@ static func tally(votes: Dictionary) -> Dictionary:
 	return counts
 
 
-static func decide(votes: Dictionary, current: String) -> String:
-	var counts := tally(votes)
+static func decide(votes: Dictionary, current: String, custom_maps: Dictionary = {}) -> String:
+	var maps := available_maps(custom_maps)
+	var counts := tally(votes, custom_maps)
 	var leaders: Array[String] = []
 	var high := 0
 	for option: String in counts:
@@ -29,5 +38,5 @@ static func decide(votes: Dictionary, current: String) -> String:
 	if winner == "stay":
 		return current
 	if winner == "random":
-		return MAPS.keys().pick_random()
+		return maps.keys().pick_random()
 	return winner

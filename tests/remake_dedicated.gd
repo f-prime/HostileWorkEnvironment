@@ -1,16 +1,19 @@
 extends SceneTree
 ## Real ENet integration checks; orchestrated by tools/run_remake_dedicated.py.
 
+const MapLibrary = preload("res://remake/custom_map_library.gd")
+
 var game: Node
 var failures := 0
 var expected := 2
 var departed: Array[int] = []
 var chair_id := -1
 var release := ""
+var custom_map_path := ""
 
 
 func physics_checks(authoritative: bool) -> void:
-	check(game.PROTOCOL == 32, "Protocol 32: Junk Yard and shared crane snapshots")
+	check(game.PROTOCOL == 32, "Protocol 32: Junk Yard, crane, and custom map catalogs")
 	var state: Dictionary = game._snapshot()
 	check(state.frame is int and state.supplies.size() == game.arena.pickup_spawns.size() and state.planes.is_empty(), "frame, supplies, and empty plane state")
 	for data: Dictionary in state.actors:
@@ -47,6 +50,20 @@ func physics_checks(authoritative: bool) -> void:
 		if not authoritative and prop.kind == "bookcase":
 			check("frame" in prop.remaining_parts and "book_3_1" not in prop.remaining_parts, "client receives partly emptied bookcase")
 			break
+	if not authoritative:
+		var custom_map_received := false
+		for entry: Dictionary in game._custom_maps.values():
+			custom_map_received = custom_map_received or entry.get("name", "") == "Dedicated Network Test"
+		check(custom_map_received, "client receives the server's published custom map catalog")
+		check(game.ui._vote_buttons.has(_network_test_map_id()),
+			"published custom map is included in the live voting interface")
+
+
+func _network_test_map_id() -> String:
+	for id: String in game._custom_maps:
+		if game._custom_maps[id].get("name", "") == "Dedicated Network Test":
+			return id
+	return ""
 
 
 func _initialize() -> void:
@@ -84,6 +101,24 @@ func _run() -> void:
 			expected = arg.get_slice("=", 1).to_int()
 		if arg.begins_with("--release="):
 			release = arg.trim_prefix("--release=")
+	if "--dedicated-server" in args:
+		var suffix := str(OS.get_process_id())
+		custom_map_path = MapLibrary.SERVER_LIBRARY_PATH.path_join("dedicated_network_test_%s.cfg" % suffix)
+		var test_map := {
+			"name": "Dedicated Network Test",
+			"width": 32.0,
+			"depth": 24.0,
+			"fixtures": [
+				{"kind": "spawn", "position": Vector3(-5, 0, 0), "yaw": 0.0},
+				{"kind": "spawn", "position": Vector3(5, 0, 0), "yaw": PI},
+			],
+			"structure": [
+				{"kind": "stair", "position": Vector3(-10, 1.8, 0), "size": Vector3(2.6, 3.6, 5), "yaw": 0.0},
+				{"kind": "stair", "position": Vector3(10, 5.4, 0), "size": Vector3(2.6, 3.6, 5), "yaw": 0.0},
+			],
+		}
+		check(MapLibrary.save_published_map(test_map, custom_map_path) == OK,
+			"dedicated integration test publishes a temporary custom map")
 	game = load("res://remake/Rumble.tscn").instantiate()
 	root.add_child(game)
 	current_scene = game
@@ -99,6 +134,8 @@ func _run() -> void:
 	game.leave_session()
 	game.queue_free()
 	await process_frame
+	if not custom_map_path.is_empty():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(custom_map_path))
 	if failures == 0:
 		print("DEDICATED PASS")
 	quit(0 if failures == 0 else 1)
@@ -107,6 +144,10 @@ func _run() -> void:
 func server() -> void:
 	await process_frame
 	check(game.dedicated and game.multiplayer.is_server(), "dedicated authority")
+	var server_custom_map_loaded := false
+	for entry: Dictionary in game._custom_maps.values():
+		server_custom_map_loaded = server_custom_map_loaded or entry.get("name", "") == "Dedicated Network Test"
+	check(server_custom_map_loaded, "dedicated server loads the temporary published map")
 	check(game.actors.is_empty() and game.phase == "idle" and game.round_number == 0, "server listens without starting a round")
 	check(game.ui == null and game.menu == null, "dedicated skips UI")
 	check_match_rules()
@@ -244,10 +285,11 @@ func server() -> void:
 			if rolling and game.phase == "results":
 				game.remaining = 0.0
 			if rolling and game.round_number == active_round + 1:
-				var ready_for_annex := joined.all(func(id: int) -> bool: return FileAccess.file_exists(release + ".flight" + str(id)))
-				if game.phase == "setup" and ready_for_annex and game.map_votes.values().count("annex") == expected:
+				var ready_for_custom_map := joined.all(func(id: int) -> bool: return FileAccess.file_exists(release + ".flight" + str(id)))
+				if game.phase == "setup" and ready_for_custom_map \
+						and game.map_votes.values().count(_network_test_map_id()) == expected:
 					game.remaining = 0.0
-				elif game.phase == "running" and game.next_map == "annex":
+				elif game.phase == "running" and game.next_map == _network_test_map_id():
 					game.remaining = 0.0
 		if full and humans().is_empty():
 			check(exercised and revived, "physics lifecycle completed before disconnect")
@@ -543,11 +585,13 @@ func client() -> void:
 	check(not kit._stuck_pellets.is_empty() and kit.modes[straw] == kit.IN_HAND,
 		"stuck spitballs replicate without throwing the straw")
 	deadline = Time.get_ticks_msec() + 7000
-	game.ui.map_vote_requested.emit("annex")
-	while game.map_votes.get(id) != "annex" and Time.get_ticks_msec() < deadline:
+	var early_custom_map := _network_test_map_id()
+	game.ui.map_vote_requested.emit(early_custom_map)
+	while game.map_votes.get(id) != early_custom_map and Time.get_ticks_msec() < deadline:
 		await physics_frame
-	check(game.map_votes.get(id) == "annex", "server replicates map votes (phase=%s ballots=%s)" % [game.phase, game.map_votes])
-	game.ui.map_vote_requested.emit("annex")
+	check(game.map_votes.get(id) == early_custom_map,
+		"server accepts and replicates the custom map vote (phase=%s ballots=%s)" % [game.phase, game.map_votes])
+	game.ui.map_vote_requested.emit(early_custom_map)
 	while game.map_votes.has(id) and Time.get_ticks_msec() < deadline:
 		await physics_frame
 	check(not game.map_votes.has(id), "clicking the same map retracts its vote")
@@ -564,12 +608,14 @@ func client() -> void:
 	for peer_id in roster_ids:
 		while not FileAccess.file_exists(release + ".flight" + str(peer_id)) and Time.get_ticks_msec() < deadline:
 			await physics_frame
-	game.ui.map_vote_requested.emit("annex")
+	var custom_map_id := _network_test_map_id()
+	check(not custom_map_id.is_empty(), "custom map is present in the client ballot")
+	game.ui.map_vote_requested.emit(custom_map_id)
 	deadline = Time.get_ticks_msec() + 8000
-	while (game.map_id != "annex" or not game.desk_kits.has(id)) and Time.get_ticks_msec() < deadline:
+	while (game.map_id != custom_map_id or not game.desk_kits.has(id)) and Time.get_ticks_msec() < deadline:
 		await physics_frame
-	check(game.round_number == active_round + 2 and game.phase == "setup" and game.map_id == "annex",
-		"both clients switch to the elected arena at the next Morning Brief")
+	check(game.round_number == active_round + 2 and game.phase == "setup" and game.map_id == custom_map_id,
+		"clients switch to the voted server-published custom arena")
 	game.leave_session()
 	check(game.actors.is_empty() and game.remote_targets.is_empty() and game.snapshot_parts.is_empty(), "client leave clears replicated state")
 	if "--late" not in OS.get_cmdline_user_args():

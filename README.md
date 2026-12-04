@@ -10,7 +10,7 @@ Aim at a book spine and press **Interact** (E by default) to pull out that book.
 Aim at the shelf frame to carry and throw the case with its remaining books.
 Cubicle panels, stall doors and partitions, counters, framed charts,
 outlets, mirrors, and light fixtures use the same grab and throw controls.
-Clients and dedicated servers need protocol 24 for this office layout.
+Clients and dedicated servers must use the same protocol; the current protocol is 32.
 
 Both floors use the ground-floor **02 / Accounts** workstation as their visual reference.
 [Tour the cubicles, conference room, café, washroom, lounge, and Design office](docs/office-art/arena-tour.jpg).
@@ -177,7 +177,8 @@ Choose a floor from **Floor to edit**. **Show other floors** overlays the
 remaining levels as faded markers for alignment; only the selected level is
 editable. Add a staircase between each pair of floors. **Expand 3D Preview**
 enlarges the live view. **Validate Map** checks map bounds, fixture overlaps,
-stair connections, and the minimum of two combat spawns.
+stair connections, and the minimum of two combat spawns. Teal markers show the
+eight setup and map-voting workstations included in every published map.
 **Save As** and **Load Another Map** use independent
 custom-map files in the Godot user data directory; Ctrl+S saves the current
 draft.
@@ -185,9 +186,16 @@ draft.
 Run the headless 3D-preview smoke test with
 `godot --headless --path . --script res://tests/map_workshop_preview.gd`.
 
-These are authoring drafts, not yet selectable multiplayer maps. The current
-game still loads its built-in maps; promoting a draft to a playable map requires
-connecting its saved data to the runtime map and multiplayer selection systems.
+**Publish Map File** writes a validated `.cfg` file to
+`user://custom_maps/published/`; it will not overwrite an existing published
+filename. Copy that file into the dedicated server's
+`user://custom_maps/published/` directory, then restart the server. Published
+maps are loaded by the server, sent to joining clients, built as playable
+three-floor arenas, and added to the setup map ballot. Clients do not need a
+local copy of the map file; the editor does not upload files to the server.
+
+Run the focused schema, file-round-trip, ballot, and runtime-arena test with
+`godot --headless --path . --script res://tests/custom_map_library.gd`.
 
 ### The Atrium Blockout Workshop
 
@@ -205,7 +213,7 @@ Loose furnishings use compound rigid-body collision; toilet lids, fridge doors, 
 
 The limits are 64 flying/debris pieces and 32 runtime pickup assemblies, including held starters and space reserved for roof objectives and crash wreckage. Ordinary runtime pickups expire only when unheld, sleeping, and past their 60-second deadline. Originals restock only when unavailable, at a clear home pose; blocked returns retry after two seconds. Global restocks skip existing active assemblies rather than repairing them.
 
-Protocol 31 requires matching map layouts and pickup IDs on the client and server. The match state includes map selection, live Morning Brief ballots, and cosmetic profiles. Clients interpolate frozen replicas, including orientations, with replicated velocities, sleep, and articulated-body state. Snapshots carry per-actor killstreak stacks, active plane poses, minions, and roof access state; camera pings use reliable targeted RPCs. Player/combat snapshots target 20 Hz on unreliable channel 3, bounded to 262144 decoded bytes and 64 fragments of 960 bytes. Authored furniture is sent in independent compressed batches so stale or lost batches do not stall player motion. Each compressed frame is still all-or-nothing. Local aim is immediate, but movement waits for server state.
+Protocol 32 requires matching map layouts and pickup IDs on the client and server. The match state includes map selection, live Morning Brief ballots, and cosmetic profiles. Clients interpolate frozen replicas, including orientations, with replicated velocities, sleep, and articulated-body state. Snapshots carry per-actor killstreak stacks, active plane poses, minions, and roof access state; camera pings use reliable targeted RPCs. Player/combat snapshots target 20 Hz on unreliable channel 3, bounded to 262144 decoded bytes and 64 fragments of 960 bytes. Authored furniture is sent in independent compressed batches so stale or lost batches do not stall player motion. Each compressed frame is still all-or-nothing. Local aim is immediate, but movement waits for server state.
 
 Active-ragdoll balance/locomotion, furniture mass and joint tuning, and fast rotating/thin-body CCD and contact-query edge cases remain risks. There is no rollback, lag compensation, replay, progression, matchmaking, or relay. Bot skill is randomized, not user-selected.
 

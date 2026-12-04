@@ -15,6 +15,7 @@ const Minion = preload("res://remake/rumble_minion.gd")
 const LoadoutRules = preload("res://remake/loadouts.gd")
 const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
+const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
 const PROTOCOL := 32
 const SalvageCrane = preload("res://remake/salvage_crane.gd")
@@ -67,6 +68,7 @@ var arena: RumbleArena
 var map_id := "office"
 var next_map := ""
 var map_votes: Dictionary = {}
+var _custom_maps: Dictionary = {}
 var local_personnel := Personnel.clean(null)
 var roof: RoofAccess
 var active_round_play := 0.0
@@ -196,7 +198,10 @@ func _ready() -> void:
 			listen_port = clampi(arg.get_slice("=", 1).to_int(), 1024, 65535)
 		elif arg.begins_with("--join="):
 			join_address = arg.trim_prefix("--join=")
-	_build_arena("junkyard" if "--junkyard" in args else ("annex" if "--atrium" in args or "--annex" in args else "office"))
+	if dedicated:
+		_custom_maps = CustomMapLibrary.load_server_library()
+	_build_arena("junkyard" if "--junkyard" in args else (
+		"annex" if "--atrium" in args or "--annex" in args else "office"))
 	add_child(segway)
 	roof = RoofAccess.new()
 	roof.game = self
@@ -229,6 +234,7 @@ func _ready() -> void:
 		wheel.position = Vector3.ZERO
 		ui = Interface.new()
 		add_child(ui)
+		ui.set_custom_maps(_custom_map_names())
 		menu = preload("res://scripts/ui/session_menu.gd").new()
 		menu.hide_lobby_shortcut = true
 		add_child(menu)
@@ -286,6 +292,8 @@ func _build_arena(id: String) -> void:
 	arena = Arena.new()
 	arena.name = "Arena"
 	arena.map_id = id
+	if _custom_maps.has(id):
+		arena.custom_map = _custom_maps[id].duplicate(true)
 	add_child(arena)
 	if id == "junkyard":
 		crane = SalvageCrane.new()
@@ -314,7 +322,7 @@ func _build_arena(id: String) -> void:
 
 
 func _switch_arena(id: String) -> void:
-	if id == map_id or not ArenaBallot.MAPS.has(id):
+	if id == map_id or not ArenaBallot.available_maps(_custom_map_names()).has(id):
 		return
 	if phase == "setup":
 		phase = "results"
@@ -531,6 +539,7 @@ func register_employee(version: int, nickname: String, choices := PackedByteArra
 	actors[id].set_personnel(choices)
 	var baseline := _snapshot()
 	baseline["chat"] = chat_history if phase == "setup" else []
+	custom_map_catalog.rpc_id(id, _custom_maps)
 	initial_state.rpc_id(id, baseline)
 	_broadcast("announce", ["%s clocked in" % actors[id].nickname, "info"])
 
@@ -538,6 +547,30 @@ func register_employee(version: int, nickname: String, choices := PackedByteArra
 @rpc("authority", "reliable")
 func reject_version() -> void:
 	leave_session("Incompatible game build. Client and server versions must match.")
+
+
+@rpc("authority", "reliable")
+func custom_map_catalog(library: Dictionary) -> void:
+	var validated: Dictionary = {}
+	for map_id_variant: Variant in library:
+		if not map_id_variant is String or not map_id_variant.begins_with("custom_"):
+			continue
+		var map_data: Variant = library[map_id_variant]
+		if CustomMapLibrary.validate_map_data(map_data).is_empty():
+			var entry: Dictionary = map_data.duplicate(true)
+			entry["id"] = map_id_variant
+			validated[map_id_variant] = entry
+	_custom_maps = validated
+	if ui:
+		ui.set_custom_maps(_custom_map_names())
+
+
+func _custom_map_names() -> Dictionary:
+	var names := {}
+	for map_id_variant: Variant in _custom_maps:
+		var entry: Dictionary = _custom_maps[map_id_variant]
+		names[map_id_variant] = str(entry.get("name", map_id_variant))
+	return names
 
 
 func _peer_left(id: int) -> void:
@@ -1198,7 +1231,7 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			actor.set_personnel(payload.choices)
 		elif action == "map_vote":
 			var option: Variant = payload.get("option")
-			if option is String and (ArenaBallot.MAPS.has(option) or ArenaBallot.SPECIAL.has(option)):
+			if option is String and (ArenaBallot.available_maps(_custom_map_names()).has(option) or ArenaBallot.SPECIAL.has(option)):
 				if option == map_id:
 					option = "stay"
 				if map_votes.get(id, "") == option:
@@ -3051,11 +3084,11 @@ func _process(delta: float) -> void:
 		if remaining <= 0.0:
 			match phase:
 				"setup":
-					next_map = ArenaBallot.decide(map_votes, map_id)
+					next_map = ArenaBallot.decide(map_votes, map_id, _custom_map_names())
 					phase = "running"
 					remaining = match_duration
 					_broadcast("announce", ["OFFICE RUMBLE / OPEN FOR BUSINESS", "info"])
-					_broadcast("announce", ["NEXT QUARTER / " + ArenaBallot.MAPS[next_map], "info"])
+					_broadcast("announce", ["NEXT QUARTER / " + str(ArenaBallot.available_maps(_custom_map_names())[next_map]), "info"])
 				"running":
 					var entries := standings()
 					if entries.size() > 1 and entries[0].score == entries[1].score and entries[0].score > 0:
@@ -3147,7 +3180,7 @@ func _update_local_ui(delta: float) -> void:
 		if slot < 0 or slot >= arena.workstation_monitors.size():
 			return
 		ui.update_desktop(remaining, loadouts.get(actor.actor_id, PackedStringArray()), chat_history, round_number)
-		ui.update_map_vote(map_id, ArenaBallot.tally(map_votes), map_votes.get(actor.actor_id, ""))
+		ui.update_map_vote(map_id, ArenaBallot.tally(map_votes, _custom_map_names()), map_votes.get(actor.actor_id, ""))
 		if desk_view.actor != actor:
 			desk_view.kit = desk_kits.get(actor.actor_id)
 			desk_view.start(actor, arena.workstation_chairs[slot], pickups[arena.workstation_monitors[slot]])

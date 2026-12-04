@@ -92,6 +92,8 @@ Face the CRT and press Interact to use its screen; Esc or controller B returns t
 
 **Doris's Junk Yard** (`--junkyard` to start there): after 42 seconds of combat, or halfway through a shorter round, Doris announces a crane key at the dispatch trailer. Interact to take it and again at the yellow crane to unlock the cab. A knocked-out carrier drops the key. Steer left/right to swing, forward/back to extend or retract, and tap Attack to lift or release a nearby wreck or bundle of beams. A swinging magnet, its load, and flying scrap can all hit opponents. Interact exits the cab. Thrown supplies wear the crane down; a direct RPG hit wrecks it until the next round.
 
+**Custom maps** are validated `.cfg` files in the dedicated server's `user://custom_maps/published/` directory. The server loads up to 24 maps at startup and sends the catalog and map data to clients when they join. Published maps must fit within 8–100 metres, include at least two combat spawns and staircases connecting all three floors, and stay under the configured file/library limits. Each custom arena includes eight default Morning Brief workstations. The editor exports files locally; an administrator must copy published files to the server and restart it.
+
 **The Atrium** is an 8–12-player arena with a furnished, glass-roofed lobby surrounded by cube farms, executive offices, meeting rooms, and a boardroom. Two L-shaped mezzanines overlook it from opposite corners. Each has a straight staircase at both ends, tucked against the office walls. Jump over the continuous half-walls to drop into the lobby. Walls are fixed; loose office equipment still breaks into throwable parts. Roof objectives are specific to Hostile HQ.
 
 ### Office food

@@ -1,6 +1,7 @@
 extends Node3D
 
 const Catalog = preload("res://remake/weapon_catalog.gd")
+const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const Pickup = preload("res://remake/rumble_pickup.gd")
 const GRID := 0.5
 const FLOOR_HEIGHT := 3.6
@@ -163,7 +164,8 @@ func _create_interface() -> void:
 	_hint.text = (
 		"Choose an item, drag it onto either view, or click the plan to place it. "
 		+ "Plan markers can be dragged; items snap to a 0.5 m grid. "
-		+ "Other floors appear faded for alignment; only the selected floor is editable."
+		+ "Other floors appear faded for alignment; only the selected floor is editable. "
+		+ "Teal markers show the eight setup and map-voting workstations added to every published map."
 	)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(_hint)
@@ -234,6 +236,7 @@ func _create_interface() -> void:
 	_add_button(save_row, "Save", _save_map)
 	_add_button(save_row, "Save As", _show_save_dialog)
 	content.add_child(save_row)
+	_add_button(content, "Publish Map File", _publish_map)
 	_add_button(content, "Load Another Map", _show_load_dialog)
 	_status.custom_minimum_size.x = SIDEBAR_WIDTH - 48.0
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -334,6 +337,11 @@ func _draw_plan() -> void:
 		var py := top_left.y + z * step
 		_plan.draw_line(Vector2(top_left.x, py), Vector2(bottom_right.x, py), Color(1, 1, 1, 0.07))
 	_draw_structure()
+	if _floor_index == 0 or _show_other_floors:
+		for site: Dictionary in CustomMapLibrary.default_workstation_sites(_map_size.x, _map_size.y):
+			var marker := _map_point(Vector2(site.position.x, site.position.z))
+			var color := Color("56b6b0") if _floor_index == 0 else Color(0.34, 0.71, 0.69, 0.28)
+			_plan.draw_rect(Rect2(marker - Vector2(6, 6), Vector2(12, 12)), color)
 	_draw_objects()
 
 
@@ -672,8 +680,10 @@ func _rebuild_preview() -> void:
 	var floor_material := _material(Color("706b67"))
 	for index in FLOOR_COUNT:
 		var floor_y := float(index) * FLOOR_HEIGHT - 0.1
-		_add_preview_box(_preview_world, Vector3(0, floor_y, 0),
-			Vector3(_map_size.x, 0.2, _map_size.y), floor_material, true)
+		for section: Rect2 in CustomMapLibrary.floor_sections(_map_size.x, _map_size.y, index, _structure):
+			var center := section.position + section.size * 0.5
+			_add_preview_box(_preview_world, Vector3(center.x, floor_y, center.y),
+				Vector3(section.size.x, 0.2, section.size.y), floor_material, true)
 	for piece: Dictionary in _structure:
 		var color: Color = {"wall": Color("d8d1c5"), "rail": Color("82bdc4"),
 			"door": Color("70b49e"), "stair": Color("7d756e")}.get(piece.kind, Color("d8d1c5"))
@@ -696,6 +706,14 @@ func _rebuild_preview() -> void:
 			prop.position = entry.position
 			prop.rotation.y = float(entry.yaw)
 			_preview_world.add_child(prop)
+	for site: Dictionary in CustomMapLibrary.default_workstation_sites(_map_size.x, _map_size.y):
+		var at: Vector3 = site.position
+		var yaw := float(site.yaw)
+		var facing := Basis(Vector3.UP, yaw)
+		_add_preview_pickup("desk", at, yaw + PI)
+		_add_preview_pickup("monitor", at + facing * Vector3(-0.08, 0.0, -0.17), yaw + PI)
+		_add_preview_pickup("keyboard", at + facing * Vector3(0.0, 0.0, 0.25), yaw)
+		_add_preview_pickup("chair", at + facing * Vector3(0.0, 0.0, 0.95), yaw)
 
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
@@ -707,6 +725,15 @@ func _rebuild_preview() -> void:
 	_preview_world.add_child(camera)
 	camera.look_at(Vector3(0, FLOOR_HEIGHT, 0), Vector3.UP)
 	camera.make_current()
+
+
+func _add_preview_pickup(kind: String, at: Vector3, yaw: float) -> void:
+	var prop: RumblePickup = Pickup.new()
+	prop.simulation_enabled = false
+	prop.kind = kind
+	prop.position = at
+	prop.rotation.y = yaw
+	_preview_world.add_child(prop)
 
 
 func _add_preview_stairs(piece: Dictionary, color: Color) -> void:
@@ -870,6 +897,35 @@ func _save_map(path := _current_path) -> void:
 		_status.text = "Saved custom map to %s. The Atrium files were not changed." % path
 	else:
 		_status.text = "Could not save map: %s" % error_string(error)
+
+
+func _publish_map() -> void:
+	var map_data := {
+		"name": _map_name if not _map_name.is_empty() else "Untitled Map",
+		"width": _map_size.x,
+		"depth": _map_size.y,
+		"fixtures": _objects.duplicate(true),
+		"structure": _structure.duplicate(true),
+	}
+	var validation_error := CustomMapLibrary.validate_map_data(map_data)
+	if not validation_error.is_empty():
+		_status.text = "Cannot publish: %s" % validation_error
+		return
+	var slug: String = str(map_data.get("name", "Untitled Map")).to_lower().strip_edges().replace(" ", "_")
+	var safe_name := RegEx.new()
+	safe_name.compile("[^a-z0-9_-]+")
+	slug = safe_name.sub(slug, "_", true).trim_prefix("_").trim_suffix("_")
+	if slug.is_empty():
+		slug = "custom_map"
+	var path := CustomMapLibrary.SERVER_LIBRARY_PATH.path_join(slug + ".cfg")
+	if FileAccess.file_exists(path):
+		_status.text = "A published map named '%s' already exists." % slug
+		return
+	var error := CustomMapLibrary.save_published_map(map_data, path)
+	if error != OK:
+		_status.text = "Could not publish map file: %s" % error_string(error)
+		return
+	_status.text = "Published %s. Copy this file to the dedicated server's custom map library." % path
 
 
 func _load_map(path: String) -> void:

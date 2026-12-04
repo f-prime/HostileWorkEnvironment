@@ -35,6 +35,7 @@ const CEILING := Color("b9b5a9")
 const DISCO_TILE := Color("21152e")
 const HELIPAD_LIGHT := Color("ffce7a")
 const Catalog = preload("res://remake/weapon_catalog.gd")
+const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const Yard = preload("res://remake/grounds_finishes.gd")
 const DiscoShader = preload("res://remake/disco_tiles.gdshader")
 # Unique batch keys for the finishes in the ground-floor Accounts bay.
@@ -78,6 +79,7 @@ var roof_door_sites: Array[Dictionary] = []
 var key_sites: PackedVector3Array = []
 var exterior_panels: Array[StaticBody3D] = []
 var map_id := "office"
+var custom_map: Dictionary = {}
 var annex_layout: Variant = null
 var annex_structure: Variant = null
 const ANNEX_HALF_SIZE := Vector2i(22, 17)
@@ -122,6 +124,8 @@ func _ready() -> void:
 		preload("res://remake/junkyard_layout.gd").build(self)
 	elif map_id == "annex":
 		_build_annex()
+	elif map_id.begins_with("custom_"):
+		_build_custom_map()
 	else:
 		_build_shell()
 		for floor_index in range(2):
@@ -142,6 +146,55 @@ func _ready() -> void:
 	_flush_art()
 	# Physics servers must see all collision shapes before clearance queries.
 	get_tree().physics_frame.connect(_wait_for_navigation, CONNECT_ONE_SHOT)
+
+
+func _build_custom_map() -> void:
+	var width := float(custom_map.width)
+	var depth := float(custom_map.depth)
+	for floor_index in CustomMapLibrary.MAP_FLOOR_COUNT:
+		var floor_y := float(floor_index) * CustomMapLibrary.MAP_FLOOR_HEIGHT
+		for section: Rect2 in CustomMapLibrary.floor_sections(width, depth, floor_index, custom_map.structure):
+			var center := section.position + section.size * 0.5
+			_box(Vector3(center.x, floor_y - 0.12, center.y),
+				Vector3(section.size.x, 0.24, section.size.y), FLOOR, true)
+		var wall_y := floor_y + 1.65
+		_box(Vector3(0, wall_y, -depth * 0.5), Vector3(width, 3.3, 0.2), TILE_WALL, true)
+		_box(Vector3(0, wall_y, depth * 0.5), Vector3(width, 3.3, 0.2), TILE_WALL, true)
+		_box(Vector3(-width * 0.5, wall_y, 0), Vector3(0.2, 3.3, depth), TILE_WALL, true)
+		_box(Vector3(width * 0.5, wall_y, 0), Vector3(0.2, 3.3, depth), TILE_WALL, true)
+	for piece: Dictionary in custom_map.structure:
+		var piece_position: Vector3 = piece.position
+		var size: Vector3 = piece.size
+		var yaw := float(piece.yaw)
+		match piece.kind:
+			"stair":
+				var floor_bottom := piece_position.y - size.y * 0.5
+				var ramp_center := Vector3(piece_position.x, floor_bottom + size.y * 0.5, piece_position.z)
+				_box(ramp_center, Vector3(size.x, 0.18, size.z), WOOD, true,
+					-atan2(size.y, size.z), yaw)
+				var rotation := Basis(Vector3.UP, yaw)
+				var tread_count := maxi(2, ceili(size.z / 0.4))
+				for step in tread_count:
+					var fraction := (float(step) + 0.5) / float(tread_count)
+					var tread_position := Vector3(piece_position.x, floor_bottom + size.y * fraction, piece_position.z) \
+						+ rotation * Vector3(0, 0, (fraction - 0.5) * size.z)
+					_box(tread_position, Vector3(size.x, 0.12, size.z / float(tread_count)),
+						BAY_WOOD, false, 0.0, yaw)
+			"wall":
+				_box(piece_position, size, TILE_WALL, true, 0.0, yaw)
+			"rail":
+				_box(piece_position, size, ORANGE, true, 0.0, yaw)
+			"door":
+				_box(piece_position, size, PETROL)
+	for fixture: Dictionary in custom_map.fixtures:
+		var fixture_position: Vector3 = fixture.position
+		if fixture.kind == "spawn":
+			spawn_points.append(to_global(fixture_position))
+		else:
+			_pickup(str(fixture.kind), fixture_position, float(fixture.yaw))
+	for site: Dictionary in CustomMapLibrary.default_workstation_sites(width, depth):
+		var station_position: Vector3 = site.position
+		_desk(station_position, float(site.yaw), true)
 
 
 func _wait_for_navigation() -> void:
@@ -1721,6 +1774,9 @@ func _build_navigation() -> void:
 	for node: Node in get_tree().root.find_children("*", "CollisionObject3D", true, false):
 		if not is_ancestor_of(node):
 			_excluded.append((node as CollisionObject3D).get_rid())
+	if map_id.begins_with("custom_"):
+		_build_custom_navigation()
+		return
 	var annex := map_id == "annex"
 	var structure: Array = []
 	if annex:
@@ -1768,6 +1824,77 @@ func _build_navigation() -> void:
 		_stairs.append(chain)
 	_build_grounds_navigation()
 	navigation_ready = true
+
+
+func _build_custom_navigation() -> void:
+	var width := float(custom_map.width)
+	var depth := float(custom_map.depth)
+	var step := 2.0
+	var edge_x := floori((width * 0.5 - 1.0) / step)
+	var edge_z := floori((depth * 0.5 - 1.0) / step)
+	for floor_index in CustomMapLibrary.MAP_FLOOR_COUNT:
+		for x in range(-edge_x, edge_x + 1):
+			for z in range(-edge_z, edge_z + 1):
+				var local_position := Vector3(float(x) * step,
+					float(floor_index) * CustomMapLibrary.MAP_FLOOR_HEIGHT, float(z) * step)
+				var world_position := to_global(local_position)
+				if not _clear(world_position, world_position):
+					continue
+				var id := _graph.get_available_point_id()
+				_graph.add_point(id, world_position)
+				_grid[Vector3i(x, floor_index, z)] = id
+	for key: Vector3i in _grid:
+		for offset in [Vector3i(1, 0, 0), Vector3i(0, 0, 1),
+				Vector3i(1, 0, 1), Vector3i(1, 0, -1)]:
+			if not _grid.has(key + offset):
+				continue
+			var start := _graph.get_point_position(_grid[key])
+			var finish := _graph.get_point_position(_grid[key + offset])
+			if _clear(start, finish):
+				_graph.connect_points(_grid[key], _grid[key + offset])
+	for piece: Dictionary in custom_map.structure:
+		if piece.kind != "stair":
+			continue
+		var center: Vector3 = piece.position
+		var size: Vector3 = piece.size
+		var rotation := Basis(Vector3.UP, float(piece.yaw))
+		var bottom := center + rotation * Vector3(0, -size.y * 0.5 + 0.18, -size.z * 0.5 + 0.45)
+		var top := center + rotation * Vector3(0, size.y * 0.5 + 0.18, size.z * 0.5 - 0.45)
+		var floor_index := roundi((center.y - size.y * 0.5) / CustomMapLibrary.MAP_FLOOR_HEIGHT)
+		var chain := PackedInt64Array([
+			_nearest_custom_grid(to_global(bottom), floor_index),
+		])
+		for index in range(1, 16):
+			var point := bottom.lerp(top, float(index) / 16.0)
+			var id := _graph.get_available_point_id()
+			_graph.add_point(id, to_global(point))
+			chain.append(id)
+		chain.append(_nearest_custom_grid(to_global(top), floor_index + 1))
+		for index in range(chain.size() - 1):
+			if chain[index] < 0 or chain[index + 1] < 0:
+				continue
+			var start := _graph.get_point_position(chain[index])
+			var finish := _graph.get_point_position(chain[index + 1])
+			if start.distance_to(finish) > 4.0:
+				continue
+			_graph.connect_points(chain[index], chain[index + 1])
+		_stairs.append(chain)
+	navigation_ready = true
+
+
+func _nearest_custom_grid(at: Vector3, floor_index: int) -> int:
+	var best := -1
+	var distance := 16.0
+	for key: Vector3i in _grid:
+		if key.y != floor_index:
+			continue
+		var id: int = _grid[key]
+		var candidate := _graph.get_point_position(id)
+		var candidate_distance := candidate.distance_squared_to(at)
+		if candidate_distance < distance:
+			distance = candidate_distance
+			best = id
+	return best
 
 
 func _connect_annex_stairs(stairs: Array) -> void:
@@ -1937,6 +2064,9 @@ func room_name(at: Vector3) -> String:
 	var p: Vector3 = to_local(at)
 	if map_id == "junkyard":
 		return "Dispatch Trailer" if absf(p.x + 13) < 9 and absf(p.z + 10) < 4 else "Doris's Junk Yard"
+	if map_id.begins_with("custom_"):
+		var floor_number := clampi(roundi(p.y / CustomMapLibrary.MAP_FLOOR_HEIGHT) + 1, 1, 3)
+		return "%s / FLOOR %d" % [str(custom_map.get("name", "Custom Map")), floor_number]
 	if map_id == "annex":
 		if p.y > 2.7:
 			return "Northwest Mezzanine" if p.x + p.z < 0 else "Southeast Mezzanine"
