@@ -46,6 +46,8 @@ Vote for **Focus Group** or start there with `godot --headless --path . -- --ded
 
 Select **Join game** on the [title screen](docs/office-art/title-screen.jpg) to connect to the public server. To join a different dedicated server, use `--join` as shown below.
 
+In a desktop browser, click inside the waiting room or arena when you see **Click to look around**. That click captures the mouse for unrestricted turning; it won't fire or throw.
+
 In a match, the equipment diagram shows the actual pieces still attached. The
 peach-colored piece goes next: [holding the desk](docs/office-art/desk-held.jpg)
 and [after throwing its drawer](docs/office-art/desk-throw.jpg). Hold the standings

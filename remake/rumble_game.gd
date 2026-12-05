@@ -170,6 +170,7 @@ var last_sent_input: Dictionary = {}
 var local_pose_frame := -1
 var local_yaw := 0.0
 var local_pitch := 0.0
+var _browser_mouse := preload("res://remake/browser_mouse_look.gd").new()
 var local_charge := -1.0
 var local_radar_pings: Array[Vector3] = []
 var local_radar_until := 0.0
@@ -967,6 +968,9 @@ func _begin_round() -> void:
 
 
 func _capture_play_pointer() -> void:
+	# Web joins and round changes run outside a trusted input callback.
+	if OS.has_feature("web") and not touch:
+		return
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if touch else Input.MOUSE_MODE_CAPTURED
 
 
@@ -1046,11 +1050,15 @@ func _input_active() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not touch and not dedicated and phase in ["running", "overtime"] and not menu.is_open and _browser_mouse.consumes(event):
+		get_viewport().set_input_as_handled()
+		return
 	if not _input_active():
 		return
 	if event is InputEventMouseMotion:
-		local_yaw -= event.relative.x * menu.mouse_sensitivity
-		local_pitch = clampf(local_pitch - event.relative.y * menu.mouse_sensitivity, -1.45, 1.45)
+		var delta: Vector2 = event.screen_relative if OS.has_feature("web") and not touch else event.relative
+		local_yaw -= delta.x * menu.mouse_sensitivity
+		local_pitch = clampf(local_pitch - delta.y * menu.mouse_sensitivity, -1.45, 1.45)
 		var viewer: RumbleActor = actors.get(multiplayer.get_unique_id())
 		if viewer and not viewer.at_workstation and (not viewer.piloting or roof.pilot == viewer.actor_id):
 			viewer.aim_yaw = local_yaw
@@ -3878,6 +3886,8 @@ func _update_local_ui(delta: float) -> void:
 	ui.update_killstreaks(available_tiers, active_tiers, next_tier)
 	if arena.focus and arena.focus.at_launcher(actor.position):
 		prompt = "%s  FIRE ISLAND HARPOON" % attack_binding
+	if OS.has_feature("web") and not touch and not menu.is_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		prompt = "CLICK TO LOOK AROUND"
 	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,
 		"health": roof.health if piloting else actor.health, "health_max": RoofAccess.HELICOPTER_HEALTH if piloting else 100.0, "piloting": piloting,
 		"poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": actor.weapon_kind.replace("_", " ") if not actor.weapon_kind.is_empty() else "Bare hands", "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining})

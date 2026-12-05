@@ -10,6 +10,7 @@ var chair_eye := Vector3.ZERO
 var focused := false
 const TouchControls = preload("res://remake/touch_controls.gd")
 var touch: TouchControls
+var _browser_mouse := preload("res://remake/browser_mouse_look.gd").new()
 var yaw := 0.0
 var pitch := 0.0
 var looking_ahead := true
@@ -78,7 +79,7 @@ func stop() -> void:
 
 func set_focus(value: bool) -> void:
 	focused = value
-	if not menu.is_open:
+	if not menu.is_open and (focused or touch or not OS.has_feature("web")):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if focused or touch else Input.MOUSE_MODE_CAPTURED
 	if focused:
 		ui.focus_app()
@@ -135,6 +136,8 @@ func update_eye(delta: float) -> void:
 			hint += "     %s   •   Pick up %s" % [ui._binding("interact", "E"), DeskSupplies.NAMES[index]]
 		elif aligned:
 			hint += "     %s   •   Use computer" % ui._binding("interact", "E")
+	if OS.has_feature("web") and not touch and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		hint = "Click to look around"
 	ui.desk_hint.text = "Esc / B   •   Look around" if focused else hint
 
 
@@ -169,12 +172,16 @@ func _input(event: InputEvent) -> void:
 	if not is_instance_valid(actor) or menu.is_open:
 		return
 	if not focused:
+		if not touch and _browser_mouse.consumes(event):
+			get_viewport().set_input_as_handled()
+			return
 		if event is InputEventMouseMotion:
-			if event.relative.is_zero_approx():
+			var delta: Vector2 = event.screen_relative if OS.has_feature("web") and not touch else event.relative
+			if delta.is_zero_approx():
 				return
 			looking_ahead = false
-			yaw -= event.relative.x * menu.mouse_sensitivity
-			pitch = clampf(pitch - event.relative.y * menu.mouse_sensitivity, -1.4, 1.4)
+			yaw -= delta.x * menu.mouse_sensitivity
+			pitch = clampf(pitch - delta.y * menu.mouse_sensitivity, -1.4, 1.4)
 			update_eye(0.0)
 		elif event.is_action_pressed("attack") and kit and kit.modes.has(DeskSupplies.IN_HAND):
 			prop_action.emit("desk_toss", -1)

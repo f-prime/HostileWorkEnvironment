@@ -213,6 +213,9 @@ func _run() -> void:
 	mouse(MOUSE_BUTTON_RIGHT, true)
 	await wait_real(0.55)
 	check(absf(actor.camera.fov - actor._base_fov * 0.8) < 1.0 and not game.charge_starts.has(1), "RMB narrows FOV by 20% without charging")
+	motion(Vector2(18, -32))
+	await process_frame
+	var sight := Basis(Vector3.UP, game.local_yaw) * Basis(Vector3.RIGHT, game.local_pitch) * Vector3.FORWARD
 	mouse(MOUSE_BUTTON_LEFT, true)
 	await wait_real(0.15)
 	check(game.ui._charge.value > 0.0, "charge displayed on rendered HUD")
@@ -223,7 +226,14 @@ func _run() -> void:
 	if game.projectiles.has(serial + 1):
 		var shot = game.projectiles[serial + 1]
 		check(shot.component_id == parts[0] and shot.charged > 0.0 and shot.charged < 1.0 and shot.heavy == bool(game.Catalog.component(shot.kind, parts[0]).heavy), "partial real charge preserves physical component type")
-	await wait_real(0.75)
+	# Also exercise the firing feedback shared by the local memo/rifle paths.
+	game.combat_event("fire", 1, 0, actor.position, "rpg", "memo")
+	var max_aim_error := 0.0
+	var recovery_end := Time.get_ticks_msec() + 750
+	while Time.get_ticks_msec() < recovery_end:
+		await RenderingServer.frame_post_draw
+		max_aim_error = maxf(max_aim_error, sight.angle_to(-actor.camera.global_basis.z))
+	check(max_aim_error < deg_to_rad(0.1), "focused release and recoil preserve rendered aim (error %.2f degrees)" % rad_to_deg(max_aim_error))
 	check(actor.focus_amount == 1.0, "throwing leaves held focus active")
 	ammo = actor.ammo
 	serial = game.projectile_serial

@@ -885,14 +885,14 @@ func _process(delta: float) -> void:
 				held.drive_clear_hold(pose, anchor)
 			held.pose_clear_art(Basis.from_euler(Vector3(aim_pitch, aim_yaw, 0.0), EULER_ORDER_YXZ) * offset)
 		# Feedback never modifies authoritative aim, and settles to the exact aim pose.
-		camera.rotation = Vector3(aim_pitch + _launcher_kick * motion, aim_yaw, sin(_impact * 15.0) * _impact * 0.025 * motion)
-		_launcher_kick = move_toward(_launcher_kick, 0.0, delta * 0.45)
+		camera.rotation = Vector3(aim_pitch, aim_yaw, sin(_impact * 15.0) * _impact * 0.025 * motion)
 		var standard_fov := clampf(_base_fov + maxf(_camera_gait_speed - WALK_SPEED, 0.0) * 1.1 * motion, 60.0, 120.0)
 		var target_fov := lerpf(standard_fov, _base_fov * 0.8, focus_amount)
 		var fov_rate := 8.4 if focus_amount > 0.0 and target_fov < camera.fov else 8.0
 		camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-delta * fov_rate))
 		_view.position = Vector3(0.0, 0.0, _impact * 0.045) * motion
-		_view.rotation = Vector3.ZERO
+		_view.rotation = Vector3(_launcher_kick * motion, 0, 0)
+		_launcher_kick = move_toward(_launcher_kick, 0.0, delta * 0.45)
 		# Keep readable held poses with reduced motion, without shake or camera aim changes.
 		_view.position += Vector3(-0.075, 0.015, -0.15) * shove * gesture
 		_view.rotation += Vector3(-0.06, 0.0, -0.08) * shove * gesture
