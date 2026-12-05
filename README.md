@@ -38,7 +38,7 @@ and Pillow. `tools/office_gallery.gd` renders the catalog from the playable mode
 
 Play at **https://hostileworkenvironmentgame.com** and select **Join game**. No download is required. Browser and native players share the same public match.
 
-On a phone, turn it sideways for more room. Drag the left stick to move (push to the edge to sprint) and swipe the right side to aim. Tap **Grab** to pick up or drop an item. With throwable furniture, tap **Attack** for a quick throw or hold it to charge and release to throw. During desk setup, swipe to look at the monitor and tap **Grab** to use it.
+On a phone, turn it sideways for more room. Use the left **Move** stick to walk (push to the edge to sprint) and the right **Look** stick to turn. Release either stick to stop that action. Tap **Grab** to pick up or drop an item. With throwable furniture, tap **Throw** for a quick throw or hold it to charge and release to throw. During desk setup, use **Look** to face the monitor and tap **Grab** to use it.
 
 [Doris's Junk Yard](docs/office-art/doris-junkyard.jpg) is available in the map vote. Start a dedicated server there with `godot --headless --path . -- --dedicated-server --junkyard`. When Doris calls for the crane key, head to the dispatch trailer.
 

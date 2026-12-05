@@ -22,24 +22,45 @@ func finger(index: int, position: Vector2, down: bool, canceled := false) -> voi
 	event.canceled = canceled
 	pad._input(event)
 
+func drag(index: int, point: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = point
+	pad._input(event)
+
 func run() -> void:
 	root.add_child(pad)
 	pad.set_mode("play")
 	pad.action.connect(func(key, pressed): actions.append([key, pressed]))
 	pad.look.connect(func(delta): looks.append(delta))
-	var stick := pad._stick() + Vector2.RIGHT*pad._unit()
-	var aim := pad.size*Vector2(0.6,0.35)
+	var stick := pad._stick()
+	var aim := pad._look_stick()
 	var attack: Vector2 = pad._buttons().attack
+	var blank := pad.size * Vector2(0.5, 0.1)
+	finger(3, blank, true)
+	drag(3, aim)
+	drag(3, stick)
+	check(pad.fingers.is_empty() and pad.movement == Vector2.ZERO and pad.turning == Vector2.ZERO, "Swiping from blank space cannot take either stick")
+	finger(3, stick, false)
 	finger(0, stick, true)
+	drag(0, aim)
+	pad._process(0.1)
+	check(pad.movement.x > 0.9 and looks.is_empty(), "Move thumb crossing Look never turns camera")
 	finger(1, aim, true)
-	var drag := InputEventScreenDrag.new()
-	drag.index = 1
-	drag.relative = Vector2(20, -8)
-	drag.position = aim + drag.relative
-	pad._input(drag)
-	check(pad.movement.is_equal_approx(Vector2.RIGHT) and looks == [drag.relative], "Independent move and look fingers")
+	drag(1, aim + Vector2.UP*pad._unit()*0.5)
+	pad._process(0.05)
+	pad._process(0.1)
+	check(looks.size() == 2 and looks[0].y < 0 and looks[1].is_equal_approx(looks[0]*2), "Held Look stick turns continuously at a frame-independent rate")
+	finger(0, aim, false)
+	check(pad.movement == Vector2.ZERO and pad.turning.y < 0, "Releasing Move leaves Look active")
+	finger(1, aim, false)
+	pad._process(0.1)
+	check(looks.size() == 2 and pad.turning == Vector2.ZERO, "Releasing Look stops camera immediately")
 	actions.clear()
 	finger(2, attack, true)
+	drag(2, aim)
+	pad._process(0.1)
+	check(looks.size() == 2 and pad.held("attack") and pad.LABELS.attack == "Throw", "Dragging Throw does not aim")
 	finger(2, attack, false)
 	check(actions == [["attack", true], ["attack", false]], "Tap throws exactly once")
 	actions.clear()
