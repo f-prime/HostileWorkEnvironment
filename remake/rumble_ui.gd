@@ -1192,15 +1192,15 @@ func update_hud(state: Dictionary) -> void:
 	var tint_opacity := 0.0
 	if alive and not piloting:
 		if health < 11.0:
-			tint_opacity = 0.30
+			tint_opacity = 0.72
 		elif health < 21.0:
-			tint_opacity = 0.21
+			tint_opacity = 0.60
 		elif health < 31.0:
-			tint_opacity = 0.12
+			tint_opacity = 0.50
 		elif health < 41.0:
-			tint_opacity = 0.08
+			tint_opacity = 0.40
 		elif health < 51.0:
-			tint_opacity = 0.05
+			tint_opacity = 0.30
 	_low_health_tint.color.a = tint_opacity
 	_low_health_tint.visible = tint_opacity > 0.0
 	var protected := bool(state.get("protected", false))

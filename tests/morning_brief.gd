@@ -320,14 +320,19 @@ func run() -> void:
 func check_health_tint(ui: RumbleUI) -> void:
 	var tint := ui._low_health_tint
 	var previous_opacity := 0.0
-	for threshold in [51.0, 41.0, 31.0, 21.0, 11.0]:
+	for tier: Vector2 in [Vector2(51.0, 0.30), Vector2(41.0, 0.40), Vector2(31.0, 0.50),
+		Vector2(21.0, 0.60), Vector2(11.0, 0.72)]:
+		var threshold := tier.x
 		ui.update_hud({"health": threshold})
 		check(is_equal_approx(tint.color.a, previous_opacity),
 			"exactly %s%% health keeps the previous tint level" % threshold)
 		ui.update_hud({"health": threshold - 0.1})
-		check(tint.is_visible_in_tree() and tint.color.a > previous_opacity,
-			"just below %s%% health deepens the tint" % threshold)
-		previous_opacity = tint.color.a
+		check(tint.is_visible_in_tree() and is_equal_approx(tint.color.a, tier.y),
+			"just below %s%% health applies the stronger edge tint" % threshold)
+		previous_opacity = tier.y
+	ui.update_hud({"health": 10.0})
+	check(is_equal_approx(tint.color.a, 0.72) and tint.get_index() < ui._crosshair.get_index(),
+		"critical health has the strongest tint behind the reticle")
 	ui.update_hud({"health": 0.0})
 	check(not tint.is_visible_in_tree(), "the tint clears on knockout")
 	ui.update_hud({"health": 50.0})
