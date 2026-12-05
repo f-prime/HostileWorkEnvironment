@@ -13,7 +13,7 @@ var custom_map_path := ""
 
 
 func physics_checks(authoritative: bool) -> void:
-	check(game.PROTOCOL == 35, "Protocol 35: predicted jumps and matched throw releases")
+	check(game.PROTOCOL == 36, "Protocol 36: independent helicopter missile reloads")
 	var state: Dictionary = game._snapshot()
 	check(state.frame is int and state.supplies.size() == game.arena.pickup_spawns.size() and state.planes.is_empty(), "frame, supplies, and empty plane state")
 	for data: Dictionary in state.actors:

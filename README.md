@@ -95,7 +95,7 @@ On the host, use `readlink /opt/hwe/current` to see the deployed revision, `jour
 
 After one minute of combat with players in the round, everyone sees **ROOF ACCESS REVEALED**. Find the glowing **Roof Access** door and the oversized glowing **Helicopter Key** inside. The door can appear on walls, cubicles, floors, ceilings, or stairs; consecutive rounds use different surface types and key locations. Interact to enter the stairwell. While carrying the key, you can throw it for one 50-damage hit and recover it, but can't drop it or grab something else.
 
-Bring the key to the rooftop gunship and interact to take the pilot’s seat. Hold **Space to climb** or **Ctrl to descend** (**A / B** on controller); release the controls to brake and hover. Use Sprint + left/right to turn. Aim with the mouse or right stick: the sight stays level when the helicopter banks, and looking down moves the view past the dashboard. Put the center reticle on a roof panel and press Attack to open a hole (3.2-second reload). Follow-up rockets can reach the upper floor; intact panels still provide cover. Land before exiting.
+Bring the key to the rooftop gunship and interact to take the pilot’s seat. **WASD** (left stick on controller) moves relative to where you’re looking, with a short delay when changing direction. Hold **Space to climb** or **Ctrl to descend** (**A / B** on controller). Release the controls to brake and hover. Aim with the mouse or right stick; the sight stays level when the helicopter banks, and looking down moves the view past the dashboard. **Left click** fires the left pod and **right click** fires the right pod (right and left triggers on controller). Each pod reloads independently in 3.2 seconds. The bottom-left HUD shows the airframe’s **250 HP** while you’re piloting and switches back to your player HP on exit. Land before exiting.
 
 [In-game cockpit view](docs/office-art/gunship-cockpit.jpg)
 
@@ -113,9 +113,9 @@ Default controller labels use the Xbox/Godot convention; physical labels vary by
 | Jump | `Space` | A |
 | Break free / Descend | `Ctrl` | B |
 | Grab / drop / swap / enter door / board or exit helicopter | `E` | X |
-| Throw next piece / fire a helicopter missile | Left mouse | Right trigger |
+| Throw next piece / fire the helicopter’s left pod | Left mouse | Right trigger |
 | Activate killstreak (otherwise shove) | `F` | Right shoulder |
-| Hold to charge / release to throw | Right mouse | Left trigger |
+| Hold to charge / release to throw / fire the helicopter’s right pod | Right mouse | Left trigger |
 | Shove fallback | Left mouse when empty-handed | Right shoulder when no streak is banked |
 | Hold standings | `Tab` | Back / View |
 | Menu | `Esc` | Start / Menu |
@@ -218,7 +218,7 @@ Loose furnishings use compound rigid-body collision; toilet lids, fridge doors, 
 
 The limits are 64 flying/debris pieces and 32 runtime pickup assemblies, including held starters and space reserved for roof objectives and crash wreckage. Ordinary runtime pickups expire only when unheld, sleeping, and past their 60-second deadline. Originals restock only when unavailable, at a clear home pose; blocked returns retry after two seconds. Global restocks skip existing active assemblies rather than repairing them.
 
-Protocol 35 requires matching client and server builds. The local camera predicts ground movement, air strafing, and jumps between server updates. A ready throw shows the component leaving the hand immediately; the server confirms the release and decides impacts and damage. Other players and furniture use interpolated physical replicas.
+Protocol 36 requires matching client and server builds. The local camera predicts ground movement, air strafing, and jumps between server updates. A ready throw shows the component leaving the hand immediately; the server confirms the release and decides impacts and damage. Other players and furniture use interpolated physical replicas.
 
 To measure the controls locally, run `godot --headless --path . --script tests/physics_integration.gd -- --controls-bench`. The eight-actor fixture reports sprint stopping distance, strafe-jump height, frame intervals, and sampled physics times with debris in the lane. For networked throw handoff, `python tools/run_remake_dedicated.py --clients 8 --impaired` adds roughly 80 ms round-trip latency and 2% packet loss.
 

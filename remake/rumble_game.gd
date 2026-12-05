@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 35
+const PROTOCOL := 36
 const RIFLE_RECOVERY := 0.16
 const SalvageCrane = preload("res://remake/salvage_crane.gd")
 var crane: SalvageCrane
@@ -964,7 +964,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		local_yaw -= event.relative.x * menu.mouse_sensitivity
 		local_pitch = clampf(local_pitch - event.relative.y * menu.mouse_sensitivity, -1.45, 1.45)
 		var viewer: RumbleActor = actors.get(multiplayer.get_unique_id())
-		if viewer and not viewer.piloting and not viewer.at_workstation:
+		if viewer and not viewer.at_workstation and (not viewer.piloting or roof.pilot == viewer.actor_id):
 			viewer.aim_yaw = local_yaw
 			viewer.aim_pitch = local_pitch
 		var plane: PaperPlane = planes.get(multiplayer.get_unique_id())
@@ -989,6 +989,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			_send_action("drop")
 	if event.is_action_released("interact"):
 		_send_action("release_grapple")
+	if actor and roof.pilot == actor.actor_id and not event.is_echo():
+		var left_pod := event.is_action_pressed("attack")
+		var right_pod := event.is_action_pressed("charged_throw")
+		if event is InputEventMouseButton:
+			left_pod = event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+			right_pod = event.pressed and event.button_index == MOUSE_BUTTON_RIGHT
+		if left_pod or right_pod:
+			var action := "charged_throw" if right_pod else "attack"
+			if not (event is InputEventJoypadMotion) or Input.is_action_just_pressed_by_event(action, event):
+				_send_action("roof_fire", {"pod": RoofAccess.MissilePod.RIGHT if right_pod else RoofAccess.MissilePod.LEFT})
+			return
 	if event.is_action_pressed("attack") and local_charge < 0.0:
 		if event is InputEventJoypadMotion and not Input.is_action_just_pressed_by_event("attack", event):
 			return
@@ -1001,9 +1012,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if actor and crane and actor.actor_id == crane.pilot:
 			_send_action("crane_toggle")
 			return
-		if actor and roof.pilot == actor.actor_id:
-			_send_action("roof_fire")
-		elif actor and is_shielding(actor):
+		if actor and is_shielding(actor):
 			# Riot Shield is always up; attack does nothing while carrying it.
 			return
 		elif actor and actor.weapon_kind in POWER_TOOLS:
@@ -2284,7 +2293,7 @@ func _consume_food(actor: RumbleActor) -> void:
 
 func _update_food_poison(delta: float) -> void:
 	for actor: RumbleActor in actors.values():
-		if actor.poison_doses.is_empty():
+		if actor.actor_id == roof.pilot or actor.poison_doses.is_empty():
 			continue
 		var seconds := 0.0
 		for i in range(actor.poison_doses.size() - 1, -1, -1):
@@ -3476,6 +3485,7 @@ func _update_local_ui(delta: float) -> void:
 		prompt = "HOLD %s TO GRAPPLE" % interact_key
 	else:
 		grapple_prompt = false
+	var piloting := roof.pilot == actor.actor_id
 	var pilot_status := ""
 	var missile_reload := 0.0
 	match roof_action:
@@ -3486,14 +3496,16 @@ func _update_local_ui(delta: float) -> void:
 		"board":
 			prompt = "%s  BOARD HELICOPTER" % interact_key if roof.unlocked or actor.weapon_kind == "helicopter_key" else "LOCKED / FIND THE HELICOPTER KEY"
 		"exit":
-			var cooldown := maxf(0.0, roof.missile_ready - _now())
-			missile_reload = cooldown / RoofAccess.MISSILE_COOLDOWN
-			pilot_status = "MISSILE RELOADING  %.1fs" % cooldown if cooldown > 0.0 else "MISSILE READY  /  %s FIRE" % ui._binding("attack", "LMB")
+			var cooldown := (roof.missile_ready - Vector2.ONE * _now()).max(Vector2.ZERO)
+			missile_reload = maxf(cooldown.x, cooldown.y) / RoofAccess.MISSILE_COOLDOWN
+			pilot_status = "LEFT %s  /  RIGHT %s" % [
+				"%.1fs" % cooldown.x if cooldown.x > 0.0 else "READY",
+				"%.1fs" % cooldown.y if cooldown.y > 0.0 else "READY"]
 			if roof.lift < 0.97:
 				pilot_status = "ROTOR SPIN-UP"
-			prompt = "%s CLIMB  /  %s DESCEND  /  ALT %d m\n%s + LEFT/RIGHT: TURN  /  %s  /  %d HP" % [
-				ui._binding("jump", "Space"), ui._binding("slide", "Ctrl"), roundi(roof.flight_at.y - RumbleArena.GROUNDS_Y), ui._binding("sprint", "Shift"),
-				interact_key + " EXIT" if roof.grounded else "LAND TO EXIT", ceili(roof.health)]
+			prompt = "%s CLIMB  /  %s DESCEND  /  ALT %d m\n%s" % [
+				ui._binding("jump", "Space"), ui._binding("slide", "Ctrl"), roundi(roof.flight_at.y - RumbleArena.GROUNDS_Y),
+				interact_key + " EXIT" if roof.grounded else "LAND TO EXIT"]
 
 	var active_plane: PaperPlane = planes.get(actor.actor_id)
 	var streak := _get_killstreak(actor.actor_id)
@@ -3552,7 +3564,8 @@ func _update_local_ui(delta: float) -> void:
 			"exit": prompt = "MOVE: SWING / EXTEND   %s: MAGNET   %s: EXIT   %d HP" % [attack_binding,interact_key,ceili(crane.hp)]
 	ui.update_killstreaks(available_tiers, active_tiers, next_tier)
 	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,
-		"health": actor.health, "poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": actor.weapon_kind.replace("_", " ") if not actor.weapon_kind.is_empty() else "Bare hands", "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining})
+		"health": roof.health if piloting else actor.health, "health_max": RoofAccess.HELICOPTER_HEALTH if piloting else 100.0, "piloting": piloting,
+		"poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": actor.weapon_kind.replace("_", " ") if not actor.weapon_kind.is_empty() else "Bare hands", "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining})
 	minimap_clock += delta
 	if minimap_clock >= 1.0 / 30.0:
 		minimap_clock = 0.0

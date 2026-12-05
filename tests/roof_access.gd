@@ -154,8 +154,12 @@ func _run() -> void:
 	game.perform_action(1, "roof_interact")
 	check(key.holder_id == 1 and key.position.distance_to(player.position) < 1.5, "Carried key crosses the portal")
 	aim(player, Roof.PAD + Vector3(2.4, 0.07, 0), Roof.PAD + Vector3.UP)
+	player.health = 63.0
 	game.perform_action(1, "roof_interact")
 	check(game.roof.unlocked and player.piloting and not game.roof.items.has("helicopter_key"), "Boarding consumes the key and seats the pilot")
+	check(game.roof.health == 250.0 and player.health == 63.0, "The gunship starts with 250 HP and keeps the pilot's own HP")
+	game._update_local_ui(0.0)
+	check(game.ui._health_bar.max_value == 250.0 and game.ui._health.text == "250", "Pilot HUD displays airframe HP")
 	for tick in 150:
 		game.roof.step(1.0/60, {"jump": true})
 	check(game.roof.lift == 1.0 and game.roof.flight_at.y > Roof.PAD.y + 1, "Collective lifts off from pad")
@@ -167,6 +171,19 @@ func _run() -> void:
 	for tick in 180:
 		game.roof.step(1.0/60)
 	check(game.roof.airspeed.length() < 0.05 and game.roof.tilt.length() < 0.002, "Released controls settle into a level hover")
+	player.aim_yaw = PI / 2.0
+	for tick in 28:
+		game.roof.step(1.0/60, {"move": Vector2.UP})
+	check(game.roof.airspeed.x < -8.0 and absf(game.roof.airspeed.z) < 0.05, "Forward follows the pilot's horizontal view")
+	game.roof.step(1.0/60, {"move": Vector2.DOWN})
+	check(game.roof.airspeed.x < 0.0, "Reversing does not instantly reverse velocity")
+	for tick in 28:
+		game.roof.step(1.0/60, {"move": Vector2.DOWN})
+	check(game.roof.airspeed.x > 8.0, "The helicopter responds to the reversed input")
+	for tick in 28:
+		game.roof.step(1.0/60, {"move": Vector2.RIGHT, "sprint": true})
+	check(game.roof.airspeed.z < -8.0 and is_zero_approx(game.roof.flight_yaw), "Right input strafes relative to the view even with Sprint held")
+	player.aim_yaw = 0.0
 	game.roof._process(0)
 	check(game.roof._cockpit.visible and not game.roof._helicopter.visible and player.camera.position.y > game.roof._cockpit.position.y + 0.2, "Pilot looks over the coaming on boarding")
 	var hover_height := game.roof.flight_at.y
@@ -199,8 +216,10 @@ func _run() -> void:
 	check(seen.get("collider") == tile, "Roof tile is under the rendered reticle")
 	# The authoritative frame may advance between render and fire.
 	game.roof.flight_yaw += 0.08
-	game._send_action("roof_fire")
+	_fire_pod(MOUSE_BUTTON_LEFT, Roof.MissilePod.LEFT)
 	var aimed: RumbleProjectile = game.projectiles.get(game.projectile_serial)
+	var left_muzzle: Vector3 = game.roof.flight_at + game.roof._attitude() * Roof.MISSILE_MUZZLES[Roof.MissilePod.LEFT]
+	check(aimed != null and aimed.position.is_equal_approx(left_muzzle), "Left click fires the left pod")
 	check(aimed != null and aimed.velocity.normalized().dot(aimed.position.direction_to(seen.position)) > 0.9999, "Rocket from authoritative muzzle converges on rendered sight")
 	game.roof.flight_yaw -= 0.08
 	for tick in 60:
@@ -216,15 +235,22 @@ func _run() -> void:
 	# follow-up projectile passing through the missing tile can damage them.
 	opponent.set_pose(Vector3(tile.position.x, RumbleArena.SECOND_FLOOR_Y + 0.05, tile.position.z - 0.95), 0, 0)
 	opponent.protected_until = 0.0
-	game.roof.missile_ready = 0
-	game.perform_action(1, "roof_fire", {"yaw": 0.0, "pitch": -1.45})
+	game.local_yaw = 0.0
+	game.local_pitch = -1.45
+	player.aim_yaw = game.local_yaw
+	player.aim_pitch = game.local_pitch
+	game.roof._process(1.0)
+	_fire_pod(MOUSE_BUTTON_RIGHT, Roof.MissilePod.RIGHT)
+	var right_rocket: RumbleProjectile = game.projectiles.get(game.projectile_serial)
+	var right_muzzle: Vector3 = game.roof.flight_at + game.roof._attitude() * Roof.MISSILE_MUZZLES[Roof.MissilePod.RIGHT]
+	check(right_rocket != null and right_rocket.position.is_equal_approx(right_muzzle), "Right click fires the right pod while the left pod reloads")
 	for tick in 90:
 		await physics_frame
 		if opponent.health < 100:
 			break
 	check(opponent.health < 100, "Follow-up rocket reaches a defender on the exposed upper floor")
 	opponent.reset_at(next.position)
-	game.roof.missile_ready = 0
+	game.roof.missile_ready = Vector2.ZERO
 	var panel: StaticBody3D
 	for wall: StaticBody3D in game.arena.exterior_panels:
 		if wall.position.x == -25.0 and wall.position.y > 0.0 and absf(wall.position.z - Roof.PAD.z) < 2.3:
@@ -236,12 +262,19 @@ func _run() -> void:
 	var rocket: RumbleProjectile = game.projectiles.get(game.projectile_serial)
 	check(rocket != null and rocket.is_office_rocket() and is_equal_approx(rocket.velocity.length(),48), "Gunship launches the same powered RPG body")
 	var first_ready := game.roof.missile_ready
+	var fired_serial := game.projectile_serial
 	game.perform_action(1, "roof_fire")
-	check(game.roof.missile_ready == first_ready, "Reload prevents firing again immediately")
+	check(game.projectile_serial == fired_serial and game.roof.missile_ready == first_ready, "Reload prevents firing the same pod again immediately")
 	game._shot_contact(rocket, panel, impact, Vector3.LEFT)
 	check(not panel.visible and panel.collision_layer == 0, "Missile removes both the wall mesh and its collider")
 	check(opponent.health == 0, "The exposed player takes RPG splash through the breach")
-	check(game.roof.missile_ready > game._now(), "Firing starts the missile cooldown")
+	check(game.roof.missile_ready.x > game._now() and game.roof.missile_ready.y == 0.0, "Firing reloads only the pod that fired")
+	var captured_at := game._now()
+	var pod_state := game.roof.capture(captured_at)
+	var pod_reload: Vector2 = pod_state.ready
+	game.roof.apply(pod_state, captured_at)
+	check(pod_reload.x > 0.0 and pod_reload.y == 0.0 and is_equal_approx(game.roof.missile_ready.x, captured_at + pod_reload.x),
+		"Snapshots preserve each pod's remaining reload independently")
 
 	var heli: StaticBody3D = game.roof.get_node("Helicopter")
 	game.projectile_serial += 1
@@ -252,6 +285,9 @@ func _run() -> void:
 		if game.roof.health < Roof.HELICOPTER_HEALTH:
 			break
 	check(game.roof.health > 0.0 and game.roof.health < Roof.HELICOPTER_HEALTH, "Thrown outdoor scenery damages the helicopter")
+	game._update_local_ui(0.0)
+	check(game.ui._health.text == str(int(game.roof.health)) and player.health == 63.0,
+		"The HUD follows airframe damage without changing the pilot's HP")
 	var chair: RumblePickup = game.roof.items["cuck_chair"]
 	var chair_component := chair.remaining_parts[0]
 	game._remove_drop(chair.pickup_id)
@@ -264,6 +300,7 @@ func _run() -> void:
 		if game.roof.health <= 0.0:
 			break
 	check(game.roof.health == 0.0 and not heli.visible and game.roof.pilot == 0, "A physical chair hit destroys the helicopter and ejects the pilot")
+	check(player.health == 63.0, "Ejection preserves the pilot's original health")
 	check(not shot.armed, "A lethal chair hit spends the throw")
 	var wreckage: Dictionary = {}
 	for prop: RumblePickup in game.pickups.values():
@@ -285,6 +322,12 @@ func _run() -> void:
 	game.phase = "running"
 	game.roof.unlocked = true
 	player.reset_at(Roof.PAD)
+	player.health = 47.0
+	game.roof._board(player)
+	game.perform_action(1, "roof_interact")
+	check(not player.piloting and player.health == 47.0, "Exiting a grounded helicopter preserves player health")
+	game._update_local_ui(0.0)
+	check(game.ui._health_bar.max_value == 100.0 and game.ui._health.text == "47", "Exiting switches the HUD back to player HP")
 	game.roof._board(player)
 	game.roof.lift = 1
 	game.roof.flight_at = Roof.PAD + Vector3.UP
@@ -303,6 +346,18 @@ func _run() -> void:
 	check(game.arena.roof_door_sites[game.roof.door_index].surface != first_surface and game.roof.key_home != first_key_home,
 		"Consecutive rounds change both the door's surface type and the key's location")
 	_finish()
+
+
+func _fire_pod(button: MouseButton, pod: Roof.MissilePod) -> void:
+	if DisplayServer.get_name() == "headless":
+		game._send_action("roof_fire", {"pod": pod})
+		return
+	game.menu.is_open = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var click := InputEventMouseButton.new()
+	click.button_index = button
+	click.pressed = true
+	game._unhandled_input(click)
 
 
 func _finish() -> void:

@@ -6,12 +6,15 @@ const Yard = preload("res://remake/grounds_finishes.gd")
 const REVEAL_SECONDS := 60.0
 const REVEAL_BANNER_SECONDS := 8.0
 const REVEAL_BANNER := "ROOF ACCESS REVEALED\nFIND THE GLOWING DOOR AND KEY"
-const HELICOPTER_HEALTH := 150.0
+const HELICOPTER_HEALTH := 250.0
 const HELICOPTER_LAYER := 16
 const MISSILE_COOLDOWN := 3.2
+enum MissilePod { LEFT, RIGHT }
+const MISSILE_MUZZLES := [Vector3(-3.13, 1.15, -0.32), Vector3(3.13, 1.15, -0.32)]
 const PAD := RumbleArena.HELIPAD_CENTER
 const SEAT := Vector3(0, 3.15, -2.85)
 const EYE_RISE := 0.27
+const EYE_SETBACK := 0.55
 const SIGHT_RANGE := 180.0
 const DISEMBARK := PAD + Vector3(4.1, 0.08, -2.0)
 const FLIGHT_SPEED := 12.0
@@ -39,13 +42,12 @@ var flight_yaw := 0.0
 var tilt := Vector2.ZERO # Pitch, bank.
 var airspeed := Vector3.ZERO
 var collective := 0.0 # Relative to hover power.
-var _yaw_rate := 0.0
 var grounded := true
 var _cockpit: Node3D
 var _local_seated := false
 var _pilot_view := Transform3D.IDENTITY # Last rendered, unaffected by actor physics updates.
 var _returning_home := false
-var missile_ready := 0.0
+var missile_ready := Vector2.ZERO
 var breached := PackedInt32Array()
 var _door: Node3D
 var _return: Node3D
@@ -75,11 +77,10 @@ func reset() -> void:
 	flight_at = PAD
 	flight_yaw = 0.0
 	_returning_home = false
-	missile_ready = 0.0
+	missile_ready = Vector2.ZERO
 	tilt = Vector2.ZERO
 	airspeed = Vector3.ZERO
 	collective = 0.0
-	_yaw_rate = 0.0
 	grounded = true
 	breached.clear()
 	arena.set_breaches(breached)
@@ -141,25 +142,20 @@ func _step_flight(delta: float, command: Dictionary) -> void:
 	var actor: RumbleActor = game.actors.get(pilot)
 	lift = move_toward(lift, 1.0, delta / 1.5)
 	var move: Vector2 = command.get("move", Vector2.ZERO)
-	var pedals := bool(command.get("sprint", false))
 	var climb := int(bool(command.get("jump", false))) - int(bool(command.get("slide", false)))
-	var cyclic := Vector2(0.0 if pedals else move.x, move.y).limit_length()
+	var facing := Basis(Vector3.UP, actor.aim_yaw)
+	var cyclic := facing * Vector3(move.x, 0.0, move.y).limit_length()
 	var control_weight := 1.0 - exp(-3.8 * delta)
 	collective = lerpf(collective, float(climb), control_weight)
 	var airborne := not grounded and lift >= 0.98
-	var bank := Vector2(cyclic.y, -cyclic.x) * 0.25 if airborne else Vector2.ZERO
+	var bank := Vector2(cyclic.z, -cyclic.x) * 0.12 if airborne else Vector2.ZERO
 	tilt = tilt.lerp(bank, control_weight)
-	_yaw_rate = lerpf(_yaw_rate, -move.x * 1.15 if pedals and airborne else 0.0, control_weight)
-	flight_yaw += _yaw_rate * delta
 	var attitude := _attitude()
-	# Assisted hover: pitch/bank commands horizontal speed without costing altitude.
-	# The shallow bank and velocity have separate response curves so tapping a key
-	# eases into motion, while releasing it brakes without swinging past level.
-	var cruise := Basis(Vector3.UP, flight_yaw) * Vector3(cyclic.x,0,cyclic.y) * FLIGHT_SPEED
-	if not airborne:
-		cruise = Vector3.ZERO
-	cruise.y = collective * CLIMB_SPEED * lift - (1.0 - lift) * 2.0
-	airspeed = airspeed.lerp(cruise, 1.0 - exp(-2.3 * delta))
+	var cruise := Basis(Vector3.UP, flight_yaw) * cyclic * FLIGHT_SPEED if airborne else Vector3.ZERO
+	airspeed.x = lerpf(airspeed.x, cruise.x, 1.0 - exp(-5.5 * delta))
+	airspeed.z = lerpf(airspeed.z, cruise.z, 1.0 - exp(-5.5 * delta))
+	var vertical_speed := collective * CLIMB_SPEED * lift - (1.0 - lift) * 2.0
+	airspeed.y = lerpf(airspeed.y, vertical_speed, 1.0 - exp(-2.3 * delta))
 	var motion := airspeed * delta
 	if grounded and motion.y <= 0.0:
 		motion.y = minf(motion.y, -0.02)
@@ -277,7 +273,6 @@ func _board(actor: RumbleActor) -> void:
 	pilot = actor.actor_id
 	grounded = true
 	airspeed = Vector3.ZERO
-	_yaw_rate = 0.0
 	collective = 0.0
 	actor.set_piloting(true)
 	actor.aim_yaw = 0.0
@@ -315,12 +310,15 @@ func rendered_sight() -> Dictionary:
 
 
 func fire(actor: RumbleActor, sight: Dictionary = {}) -> void:
-	if pilot != actor.actor_id or health <= 0.0 or lift < 0.97 or game._now() < missile_ready:
+	var pod: Variant = sight.get("pod", MissilePod.LEFT)
+	if typeof(pod) != TYPE_INT or pod not in [MissilePod.LEFT, MissilePod.RIGHT]:
 		return
-	missile_ready = game._now() + MISSILE_COOLDOWN
+	if pilot != actor.actor_id or health <= 0.0 or lift < 0.97 or game._now() < missile_ready[pod]:
+		return
+	missile_ready[pod] = game._now() + MISSILE_COOLDOWN
 	var heading := Basis(Vector3.UP, flight_yaw) * actor.get_aim_direction()
-	var origin := _seat_position() + _attitude().y * 0.8
-	var eye := origin + Vector3.UP * EYE_RISE
+	var attitude := _attitude()
+	var eye := _sight_origin(_seat_position() + attitude.y * 0.8, Basis(Vector3.UP, flight_yaw), flight_yaw + actor.aim_yaw, actor.aim_pitch)
 	var reported_eye: Variant = sight.get("eye")
 	var look: Variant = sight.get("look")
 	if reported_eye is Vector3 and reported_eye.is_finite() and look is Vector3 and look.is_finite() and look.is_normalized():
@@ -330,7 +328,7 @@ func fire(actor: RumbleActor, sight: Dictionary = {}) -> void:
 		heading = look
 	var exclude := actor.collision_rids()
 	exclude.append(_helicopter.get_rid())
-	var muzzle := origin + heading * 0.4
+	var muzzle: Vector3 = flight_at + attitude * MISSILE_MUZZLES[pod]
 	var far := eye + heading * SIGHT_RANGE
 	var query := PhysicsRayQueryParameters3D.create(eye, far, 1 | 2 | 4 | 16, exclude)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
@@ -361,9 +359,9 @@ func _destroy(owner_id: int, cause: String) -> void:
 	if lift > 0.05 or cause == "crash":
 		_scatter_wreck(flight_at)
 	var victim: RumbleActor = game.actors.get(pilot)
-	dismount(false)
+	dismount(cause != "crash")
 	_sync_art()
-	if is_instance_valid(victim):
+	if cause == "crash" and is_instance_valid(victim):
 		game._damage(victim, owner_id, victim.health, Vector3.UP * 10.0, cause)
 	game._broadcast("combat_event", ["missile_blast", owner_id, 0, flight_at + Vector3.UP, ""])
 	game._broadcast("announce", ["Helicopter destroyed for the rest of the round.", "info"])
@@ -403,7 +401,7 @@ func outside(at: Vector3) -> bool:
 func capture(now: float) -> Dictionary:
 	return {"door": door_index, "opened": opened, "unlocked": unlocked, "pilot": pilot, "hp": health, "lift": lift,
 		"flight": flight_at, "flight_yaw": flight_yaw, "banner": maxf(0.0, reveal_banner_until - now),
-		"ready": maxf(0.0, missile_ready - now), "breached": breached, "tilt": tilt,
+		"ready": (missile_ready - Vector2.ONE * now).max(Vector2.ZERO), "breached": breached, "tilt": tilt,
 		"collective": collective, "grounded": grounded, "airspeed": airspeed}
 
 
@@ -419,7 +417,7 @@ func apply(state: Dictionary, now: float) -> void:
 	# A motion snapshot sent before the reliable reveal may arrive after it.
 	if float(state.banner) > 0.0:
 		reveal_banner_until = maxf(reveal_banner_until, now + float(state.banner))
-	missile_ready = now + float(state.ready)
+	missile_ready = Vector2.ONE * now + Vector2(state.ready)
 	if breached != state.breached:
 		breached = state.breached
 		arena.set_breaches(breached)
@@ -442,6 +440,13 @@ func _sync_art() -> void:
 	_helicopter.collision_layer = HELICOPTER_LAYER if health > 0.0 else 0
 
 
+func _sight_origin(origin: Vector3, hull_heading: Basis, yaw: float, pitch: float) -> Vector3:
+	# Stay behind the instrument panel at level aim and move past it on a steep down-look.
+	var nose := smoothstep(0.10, 0.57, -pitch)
+	var forward := Basis(Vector3.UP, yaw) * Vector3.FORWARD
+	return origin + Vector3.UP * EYE_RISE + hull_heading.z * (1.0 - nose) * EYE_SETBACK + forward * nose * 1.35
+
+
 func _process(delta: float) -> void:
 	if lift > 0.0:
 		_rotor.rotate_y(delta * 26.0)
@@ -461,11 +466,10 @@ func _process(delta: float) -> void:
 		var frame := _cockpit.global_transform
 		# Stabilize the sight against pitch and roll. Looking down smoothly brings
 		# the eye past the coaming before the instrument panel can cover the reticle.
-		var yaw := atan2(frame.basis.z.x, frame.basis.z.z) + actor.aim_yaw
+		var hull_yaw := frame.basis.get_euler().y
+		var yaw := hull_yaw + actor.aim_yaw
 		var view_basis := Basis.from_euler(Vector3(actor.aim_pitch, yaw, 0))
-		var forward := Basis(Vector3.UP, yaw) * Vector3.FORWARD
-		var nose := smoothstep(0.10, 0.57, -actor.aim_pitch)
-		_pilot_view = Transform3D(view_basis, frame.origin + Vector3.UP * EYE_RISE + forward * nose * 1.35)
+		_pilot_view = Transform3D(view_basis, _sight_origin(frame.origin, Basis(Vector3.UP, hull_yaw), yaw, actor.aim_pitch))
 		actor.camera.global_transform = _pilot_view
 		actor.camera.cull_mask = actor._normal_cull_mask
 	if _cockpit:

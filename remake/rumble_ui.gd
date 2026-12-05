@@ -1185,20 +1185,21 @@ func show_match() -> void:
 
 
 func update_hud(state: Dictionary) -> void:
-	var health_percent := clampf(float(state.get("health", 100.0)), 0.0, 100.0)
-	var health := int(health_percent)
-	var alive := bool(state.get("alive", health_percent > 0.0))
+	var piloting := bool(state.get("piloting", false))
+	var health_max := float(state.get("health_max", 100.0))
+	var health := clampf(float(state.get("health", health_max)), 0.0, health_max)
+	var alive := bool(state.get("alive", health > 0.0))
 	var tint_opacity := 0.0
-	if alive:
-		if health_percent < 11.0:
+	if alive and not piloting:
+		if health < 11.0:
 			tint_opacity = 0.30
-		elif health_percent < 21.0:
+		elif health < 21.0:
 			tint_opacity = 0.21
-		elif health_percent < 31.0:
+		elif health < 31.0:
 			tint_opacity = 0.12
-		elif health_percent < 41.0:
+		elif health < 41.0:
 			tint_opacity = 0.08
-		elif health_percent < 51.0:
+		elif health < 51.0:
 			tint_opacity = 0.05
 	_low_health_tint.color.a = tint_opacity
 	_low_health_tint.visible = tint_opacity > 0.0
@@ -1212,14 +1213,17 @@ func update_hud(state: Dictionary) -> void:
 		_phase.text = "MORNING BRIEF"
 	_phase.visible = _phase.text not in ["RUNNING", "ON THE CLOCK"]
 	_room.text = str(state.get("room", "OFFICE FLOOR")).to_upper()
-	_health.text = str(health)
+	_health.text = str(int(health))
+	_health_bar.max_value = health_max
 	_health_bar.value = health
-	var poisoned := alive and bool(state.get("poisoned", false))
+	var poisoned := alive and not piloting and bool(state.get("poisoned", false))
 	if poisoned and not _health_bar.has_theme_stylebox_override("fill"):
 		_health_bar.add_theme_stylebox_override("fill", _poison_fill)
 	elif not poisoned and _health_bar.has_theme_stylebox_override("fill"):
 		_health_bar.remove_theme_stylebox_override("fill")
 	_status.text = "OFFLINE" if not alive else ("POISONED" if poisoned else ("PROTECTED" if protected else ("CRITICAL" if health <= 25 else "ACTIVE")))
+	if piloting:
+		_status.text = "HELICOPTER"
 	_status.visible = _status.text != "ACTIVE"
 	_diagram.update_parts(state.get("kind", ""), state.get("parts", PackedStringArray()))
 	_diagram.visible = not _diagram.kind.is_empty()
@@ -1263,7 +1267,7 @@ func update_hud(state: Dictionary) -> void:
 	if not pilot_status.is_empty():
 		_weapon.text = "Gunship"
 		_next_part.text = pilot_status
-		_weapon_hint.text = "MOVE TO FLY / LOOK TO AIM"
+		_weapon_hint.text = "MOVE TO FLY / %s LEFT / %s RIGHT" % [_attack_binding, _charge_binding] if using_controller else "WASD FLY / LMB LEFT / RMB RIGHT"
 		_status_strip.hide()
 		var reload := clampf(float(state.get("missile_reload", 0.0)), 0.0, 1.0)
 		_charge.value = 1.0 - reload
