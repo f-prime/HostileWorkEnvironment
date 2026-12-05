@@ -94,10 +94,10 @@ func _run() -> void:
 	var base = game.pickups[0]
 	var home: Vector3 = base.position
 	base.position = actor.position
-	actor.set_weapon("keyboard", PackedStringArray(["spacebar"]))
+	actor.set_weapon("keyboard", PackedStringArray(["case"]))
 	var incoming: PackedStringArray = base.remaining_parts.duplicate()
 	game.perform_action(1, "pickup", {"id": 0})
-	check(actor.weapon_kind == "keyboard" and actor.remaining_parts == PackedStringArray(["spacebar"]) and game.drop_expirations.is_empty(), "blocked swap retains outgoing exact inventory")
+	check(actor.weapon_kind == "keyboard" and actor.remaining_parts == PackedStringArray(["case"]) and game.drop_expirations.is_empty(), "blocked swap retains outgoing exact inventory")
 	check(base.available and base.remaining_parts == incoming and base.holder_id == 0 and not game.pickup_returns.has(0), "blocked swap retains incoming inventory and availability atomically")
 	actor.set_weapon("")
 	game.perform_action(1, "pickup", {"id": 0})
@@ -149,15 +149,15 @@ func _run() -> void:
 	await physics_frame
 	for index in 16:
 		actor.position = Vector3((index % 4) * 4, 50, (index / 4) * 4)
-		actor.set_weapon("keyboard", PackedStringArray(["spacebar"]))
+		actor.set_weapon("keyboard", PackedStringArray(["case"]))
 		game.perform_action(1, "drop")
 		await physics_frame
 	check(game.drop_expirations.size() == 16, "sixteen drops allowed")
 	actor.position = Vector3(-10, 50, 0)
-	actor.set_weapon("keyboard", PackedStringArray(["spacebar"]))
+	actor.set_weapon("keyboard", PackedStringArray(["case"]))
 	var serial: int = game.pickup_serial
 	game.perform_action(1, "drop")
-	check(game.pickup_serial == serial and actor.remaining_parts == PackedStringArray(["spacebar"]), "cap rejects without losing exact inventory or reusing identity")
+	check(game.pickup_serial == serial and actor.remaining_parts == PackedStringArray(["case"]), "cap rejects without losing exact inventory or reusing identity")
 	var capped_drop = game.pickups[game.drop_expirations.keys()[0]]
 	var capped_id: int = capped_drop.pickup_id
 	var capped_parts: PackedStringArray = capped_drop.remaining_parts.duplicate()

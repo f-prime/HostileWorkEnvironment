@@ -77,7 +77,7 @@ func _run() -> void:
 	var near: Vector3 = open + Vector3(0.7, 0.25, 0.0)
 
 	# An armed throw is still in flight: leave it for the projectile system.
-	var armed = game._spawn_shot(9001, 0, "keyboard", "spacebar", 0.0, Transform3D(Basis.IDENTITY, near), Vector3.ZERO)
+	var armed = game._spawn_shot(9001, 0, "keyboard", "case", 0.0, Transform3D(Basis.IDENTITY, near), Vector3.ZERO)
 	armed.freeze = true
 	check(game.floor_manager_target(fm.global_position).is_empty(), "armed projectiles are not litter")
 	game._remove_shot(armed)
@@ -91,7 +91,7 @@ func _run() -> void:
 	game._remove_drop(saw.pickup_id)
 
 	# Spent debris is swept up.
-	var debris = game._spawn_shot(9002, 0, "keyboard", "spacebar", 0.0, Transform3D(Basis.IDENTITY, near), Vector3.ZERO)
+	var debris = game._spawn_shot(9002, 0, "keyboard", "case", 0.0, Transform3D(Basis.IDENTITY, near), Vector3.ZERO)
 	debris.armed = false
 	debris.freeze = true
 	var pick: Dictionary = game.floor_manager_target(fm.global_position)

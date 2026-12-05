@@ -50,6 +50,8 @@ var armed: bool = true:
 		if max_contacts_reported != reports:
 			max_contacts_reported = reports
 var impact_velocity: Vector3 = Vector3.ZERO
+## Loose keys are single-use: free them as soon as they hit the world.
+var vanishes_on_impact: bool = false
 
 var _model: Node3D
 static var _selection_material: StandardMaterial3D
@@ -159,6 +161,9 @@ func _start_memo_trail() -> void:
 func _sleep_changed() -> void:
 	if simulation_enabled and sleeping:
 		armed = false
+	if vanishes_on_impact and not armed and not _expired:
+		_expired = true
+		expired.emit(self)
 
 
 func arm(new_owner: int, owner_rids: Array[RID]) -> void:
@@ -219,6 +224,10 @@ func simulate(delta: float) -> void:
 		if kind not in Catalog.OBJECTIVE_ITEMS:
 			_expired = true
 			expired.emit(self)
+	elif vanishes_on_impact and not armed and not _expired:
+		# Landing fallback for a key that never reported a contact.
+		_expired = true
+		expired.emit(self)
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:

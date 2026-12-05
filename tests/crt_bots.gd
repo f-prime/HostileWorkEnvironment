@@ -154,10 +154,10 @@ func _run() -> void:
 	throw_part(1)
 	var second = game.minions.values()[0] if not game.minions.is_empty() else null
 	if check(second != null, "second monitor part deploys another bot"):
-		var shot = game._spawn_shot(9999, -1, "keyboard", "spacebar", 0.0, Transform3D(Basis.IDENTITY, second.position + Vector3.UP * 0.3), Vector3.ZERO)
+		var shot = game._spawn_shot(9999, -1, "keyboard", "case", 0.0, Transform3D(Basis.IDENTITY, second.position + Vector3.UP * 0.3), Vector3.ZERO)
 		game._shot_contact(shot, second, second.position, Vector3.UP)
 		check(game.minions.size() == 1 and second.health == 1.0, "first projectile hit dents the CRT bot")
-		var follow_up = game._spawn_shot(9998, -1, "keyboard", "spacebar", 0.0, Transform3D(Basis.IDENTITY, second.position + Vector3.UP * 0.3), Vector3.ZERO)
+		var follow_up = game._spawn_shot(9998, -1, "keyboard", "case", 0.0, Transform3D(Basis.IDENTITY, second.position + Vector3.UP * 0.3), Vector3.ZERO)
 		game._shot_contact(follow_up, second, second.position, Vector3.UP)
 		check(game.minions.is_empty(), "second projectile hit destroys the CRT bot")
 

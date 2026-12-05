@@ -62,12 +62,12 @@ func fire_key(id: int) -> void:
 
 
 func _run() -> void:
-	# Catalog: four key rows of KEYS_PER_ROW keys each, then space bar and case.
+	# Catalog: twenty individual keycaps, then the bare case.
 	var ids := Catalog.component_ids("keyboard")
-	check(ids == PackedStringArray(["key_row_0", "key_row_1", "key_row_2", "key_row_3", "spacebar", "case"]), "keyboard part order is four rows, space bar, case")
-	var row_model := Catalog.make_component_model("keyboard", "key_row_0")
-	check(row_model.get_child_count() == Rules.KEYS_PER_ROW, "each key row holds KEYS_PER_ROW keys")
-	row_model.free()
+	check(ids.size() == 21 and ids[0] == "k00" and ids[19] == "k19" and ids[20] == "case", "keyboard part order is twenty keys then the case")
+	var key_model := Catalog.make_component_model("keyboard", "k00")
+	check(key_model.get_child_count() == 1, "each key part holds one keycap")
+	key_model.free()
 	check(Rules.has_alt("keyboard") and Rules.alt_name("keyboard") == "Hotkeys", "keyboard offers the Hotkeys alt")
 	check("keyboard" in Rules.locker_kinds(), "Hotkeys is listed in Powerups")
 	check("keyboard" not in Rules.NPC_ALTS, "NPCs never roll Hotkeys")
@@ -126,9 +126,9 @@ func _run() -> void:
 	if fired.size() == 1:
 		check(is_equal_approx(fired[0].damage, Rules.KEY_SHOT_DAMAGE), "a keycap deals KEY_SHOT_DAMAGE")
 		check(fired[0].linear_velocity.length() > Rules.KEY_SHOT_SPEED * 0.8, "keycaps fly fast")
-	check(board.keys_fired == 1 and game._keys_fired(actor) == 1, "the fired key is tracked on the keyboard")
-	var art = board.component_art("key_row_0")
-	check(art != null and not art.get_child(0).visible and art.get_child(1).visible, "the fired key is hidden on the held keyboard")
+	check(not board.remaining_parts.has("k00") and board.remaining_parts[0] == "k01", "the fired key is spent from the held keyboard")
+	var art = board.component_art("k01")
+	check(art != null and art.get_child_count() == 1 and art.get_child(0).visible, "the next key is visible on the held keyboard")
 	game.perform_action(1, "key_fire")
 	check(keycaps().size() == 1, "keys wait KEY_SHOT_INTERVAL between shots")
 	var deadline := Time.get_ticks_msec() + 2000
@@ -150,25 +150,25 @@ func _run() -> void:
 	game.loadouts[-1] = PackedStringArray(["keyboard"])
 	var npc_board = await arm(victim, "keyboard")
 	aim_at(victim, Vector3(0, 50.9, -30))
-	var before: int = npc_board.keys_fired
+	var before: int = npc_board.remaining_parts.size()
 	game.attack_ready.erase(-1)
 	var hold_until := Time.get_ticks_msec() + 520
 	while Time.get_ticks_msec() < hold_until:
 		game.commands[-1] = {"yaw": victim.aim_yaw, "pitch": 0.0, "power_tool": true}
 		await physics_frame
 	game.commands[-1] = {"yaw": victim.aim_yaw, "pitch": 0.0}
-	var held_shots: int = npc_board.keys_fired - before
+	var held_shots: int = before - npc_board.remaining_parts.size()
 	check(held_shots >= 4 and held_shots <= 7, "holding Attack for 0.5 s fires about five keys (%d)" % held_shots)
 
-	# A row is removed after its 14th key; after 56 keys only space bar and case remain.
-	for i in Rules.KEYS_PER_ROW * 4:
+	# Every key is spent individually; only the bare carcass remains.
+	for i in 20:
 		if not game.is_key_spraying(victim):
 			break
 		fire_key(-1)
-	check(victim.remaining_parts == PackedStringArray(["spacebar", "case"]), "all four key rows are spent")
-	check(not game.is_key_spraying(victim) and npc_board.keys_fired == 0, "space bar and case leave Hotkeys mode")
+	check(victim.remaining_parts == PackedStringArray(["case"]), "all twenty keys are spent")
+	check(not game.is_key_spraying(victim), "the bare case leaves Hotkeys mode")
 	game.perform_action(-1, "charge", {})
-	check(game.charge_starts.has(-1), "the space bar throws normally afterwards")
+	check(game.charge_starts.has(-1), "the case throws normally afterwards")
 	game.charge_starts.erase(-1)
 	game._release_hold(-1)
 	victim.set_weapon("")

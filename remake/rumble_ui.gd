@@ -1263,7 +1263,11 @@ func update_hud(state: Dictionary) -> void:
 	_status_strip.text = " / ".join(status)
 	_status_strip.visible = alive and not status.is_empty()
 	_heavy_cue.visible = alive and charge >= 1.0
-	_weapon_hint.text = "READY: POWER THROW\nRELEASE ONE PART" if charge >= 1.0 else THROW_HINT % [_attack_binding, WeaponCatalog.FULL_CHARGE_SECONDS, _charge_binding]
+	var keyboard_blast := str(state.get("kind", "")) == "keyboard" and parts >= 2
+	if charge >= 1.0:
+		_weapon_hint.text = "READY: KEY BLAST\nRELEASE %d KEYS" % mini(parts, WeaponCatalog.KEYBOARD_VOLLEY_SIZE) if keyboard_blast else "READY: POWER THROW\nRELEASE ONE PART"
+	else:
+		_weapon_hint.text = THROW_HINT % [_attack_binding, WeaponCatalog.FULL_CHARGE_SECONDS, _charge_binding]
 	var gusts := int(state.get("gusts_left", -1))
 	if gusts >= 0:
 		_next_part.text = ""

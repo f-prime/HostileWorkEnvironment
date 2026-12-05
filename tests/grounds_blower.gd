@@ -120,7 +120,7 @@ func run() -> void:
 	check(stone.wind_owner == 0, "reset furniture cannot retain blower damage")
 	victim.reset_at(lane + Vector3.FORWARD * 10.1)
 	game.projectile_serial += 1
-	var debris: RumbleProjectile = game._spawn_shot(game.projectile_serial, 0, "keyboard", "spacebar", 0, pose, Vector3.ZERO)
+	var debris: RumbleProjectile = game._spawn_shot(game.projectile_serial, 0, "keyboard", "case", 0, pose, Vector3.ZERO)
 	debris.armed = false
 	game.attack_ready.clear()
 	await physics_frame

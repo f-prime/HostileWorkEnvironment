@@ -27,7 +27,8 @@ func _initialize() -> void:
 			count += shapes.size()
 			mass += float(data.mass)
 			weighted += data.bounds.get_center() * float(data.mass)
-			check(Catalog.physics_mass(kind, selection) > 0.05, label + " positive authored mass")
+			var min_mass := 0.01 if kind == "keyboard" and id.begins_with("k") else 0.05
+			check(Catalog.physics_mass(kind, selection) >= min_mass, label + " positive authored mass")
 			check(Catalog.physics_center(kind, selection).is_equal_approx(data.bounds.get_center()), label + " centroid")
 			check(data.throw_scale == 1.0, label + " original scale")
 			for descriptor in shapes:
@@ -41,7 +42,10 @@ func _initialize() -> void:
 		check(is_equal_approx(Catalog.physics_mass(kind, ids), mass), kind + " mass sum")
 		var center := Catalog.physics_center(kind, ids)
 		check(center.is_finite() and center.is_equal_approx(weighted / mass), kind + " weighted finite COM")
-		check(Catalog.physics_shapes(kind, ids).size() == count, kind + " aggregate shapes")
+		# A multi-part keyboard intentionally shares one carcass box (never 21
+		# loose keycap colliders), so its aggregate count is one.
+		var aggregate := Catalog.physics_shapes(kind, ids).size()
+		check(aggregate == (1 if kind == "keyboard" else count), kind + " aggregate shapes")
 		var material := Catalog.physics_material(kind, ids)
 		check(material.friction >= 0.499 and material.friction <= 0.901 and material.bounce >= 0.099 and material.bounce <= 0.301, kind + " material range")
 		var empty := PackedStringArray(["missing"])

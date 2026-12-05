@@ -16,6 +16,15 @@ const DESK_GRENADES := ["smoke_grenade", "explosive_grenade"]
 const DESK_GRENADE_FUSE := 0.9
 const MOUNTED := ["mirror", "poster", "chart", "strip_light", "outlet", "ceiling_light"]
 const FULL_CHARGE_SECONDS := 0.5
+## Keyboard: a full-charge throw becomes a short-range key shotgun.
+const KEYBOARD_VOLLEY_CHARGE := 0.85
+const KEYBOARD_VOLLEY_SIZE := 10
+const KEYBOARD_VOLLEY_SPREAD_DEGREES := 8.0
+const KEYBOARD_VOLLEY_RECOVERY := 0.55
+const KEYBOARD_PELLET_DAMAGE := 2.0
+const KEYBOARD_PELLET_RANGE_FULL := 3.0
+const KEYBOARD_PELLET_RANGE_MIN := 12.0
+const KEYBOARD_PELLET_MIN_SCALE := 0.35
 const OBJECTIVE_ITEMS := ["helicopter_key", "cuck_chair"]
 const FOOD := {
 	"apple": {"heal": 20.0, "damage": 20.0, "respawn": 20.0, "throw_life": 30.0},
@@ -44,6 +53,11 @@ static var _collisions: Dictionary = {}
 ## Transforms are assembly-local metres, with scale baked into convex points/sizes.
 ## Rebase origins by physics_center() when attaching to a COM-centered body.
 static func physics_shapes(kind: String, ids: PackedStringArray) -> Array[Dictionary]:
+	# One simple carcass box for a multi-part keyboard; never 21 tiny colliders.
+	if kind == "keyboard" and ids.size() > 1:
+		var whole := assembly_bounds(kind, ids)
+		if whole.has_volume():
+			return _single_box("", whole)
 	var result: Array[Dictionary] = []
 	for id in component_ids(kind):
 		if id not in ids:
@@ -52,6 +66,18 @@ static func physics_shapes(kind: String, ids: PackedStringArray) -> Array[Dictio
 		if not _collisions.has(key):
 			_collisions[key] = _physics_component(kind, id)
 		result.append_array(_collisions[key])
+	result.make_read_only()
+	return result
+
+
+static func _single_box(component_id: String, bounds: AABB) -> Array[Dictionary]:
+	var box := BoxShape3D.new()
+	box.size = bounds.size
+	box.margin = 0.001
+	var descriptor := {"shape": box, "transform": Transform3D(Basis.IDENTITY, bounds.get_center()),
+		"component_id": component_id}
+	descriptor.make_read_only()
+	var result: Array[Dictionary] = [descriptor]
 	result.make_read_only()
 	return result
 
@@ -153,6 +179,9 @@ static func joint_spec(kind: String, id: String) -> Dictionary:
 
 
 static func _physics_component(kind: String, id: String) -> Array[Dictionary]:
+	if kind == "keyboard":
+		# Loose keys and the bare carcass are single convex boxes, not keycap soup.
+		return _single_box(id, _get_recipe(kind).components[id].spec.bounds)
 	var geometry: Array = _get_recipe(kind).components[id].geometry
 	var selected: Array = []
 	var ignored := ["BackSeam", "StatusLED", "CorporateTower", "CorporateUnderline", "PowerButton",
@@ -174,7 +203,7 @@ static func _physics_component(kind: String, id: String) -> Array[Dictionary]:
 		selected.append(descriptor)
 	var result: Array[Dictionary] = []
 	# Compact solid pieces can share one hull; never bridge furniture support gaps.
-	var compact := id.begins_with("key_row_") or (kind == "phone" and id in ["keypad", "handset"])
+	var compact := kind == "phone" and id in ["keypad", "handset"]
 	compact = compact or kind in ["yard_heap","yard_beams","yard_car","yard_wagon"]
 	compact = compact or id in ["seat", "back", "scanner_lid", "stand", "door", "gauge", "handle"] and kind != "whiteboard"
 	compact = compact or id.begins_with("door_") or id.begins_with("drawer_") or id.begins_with("paper_drawer_")
@@ -440,9 +469,9 @@ static func _get_recipe(kind: String) -> Dictionary:
 	return _recipes[kind]
 
 
-static func _part(id: String, title: String, material: String, mass: float, geometry: Array, special: String = "") -> Dictionary:
+static func _part(id: String, title: String, material: String, mass: float, geometry: Array, special: String = "", stats: Dictionary = {}) -> Dictionary:
 	return {"id": id, "title": title, "material": material, "mass": mass,
-		"geometry": geometry, "special": special}
+		"geometry": geometry, "special": special, "stats": stats}
 
 
 static func _build_recipe(kind: String) -> Dictionary:
@@ -798,14 +827,27 @@ static func _build_recipe(kind: String) -> Dictionary:
 		"keyboard":
 			title = "Deadline Keyboard"
 			paint = Color("aca99b")
-			for row in range(4):
-				var keys: Array = []
-				for column in range(14):
-					keys.append(_b("Key", Vector3(-0.273 + column * 0.042, 0.074, -0.087 + row * 0.039), Vector3(0.034, 0.024, 0.030), AMBER if column == 0 and row == 0 else PAPER))
-				parts.append(_part("key_row_%d" % row, "Key Row %d" % (row + 1), "plastic", 0.10, keys))
-			parts.append(_part("spacebar", "Space Bar", "plastic", 0.06, [_b("SpaceBar", Vector3(-0.035, 0.074, 0.078), Vector3(0.25, 0.024, 0.028), PAPER)]))
+			var key_stats := {"damage": 8.0, "recovery": 0.16, "knockback": 2.0, "mass": 0.02}
+			var key_index := 0
+			for row in range(2):
+				var count := 14 if row == 0 else 6
+				for column in range(count):
+					var label := "Key %d" % (key_index + 1)
+					var key := _b("Key", Vector3(-0.273 + column * 0.042, 0.074, -0.087 + row * 0.039), Vector3(0.034, 0.024, 0.030), AMBER if column == 0 and row == 0 else PAPER, Vector3.ZERO, Vector2i(column, row))
+					parts.append(_part("k%02d" % key_index, label, "plastic", 0.02, [key], "", key_stats))
+					key_index += 1
 			var body := [_b("Case", Vector3(0, 0.027, 0), Vector3(0.64, 0.054, 0.25), paint),
 				_b("KeyWell", Vector3(0, 0.056, -0.012), Vector3(0.60, 0.012, 0.205), DARK)]
+			# Remaining 36 keycaps stay attached to the carcass as static geometry.
+			for row in range(4):
+				var start_col := 0
+				if row == 0:
+					continue
+				if row == 1:
+					start_col = 6
+				for column in range(start_col, 14):
+					body.append(_b("CaseKey", Vector3(-0.273 + column * 0.042, 0.074, -0.087 + row * 0.039), Vector3(0.034, 0.024, 0.030), PAPER, Vector3.ZERO, Vector2i(column, row)))
+			body.append(_b("SpaceBar", Vector3(-0.035, 0.074, 0.078), Vector3(0.25, 0.024, 0.028), PAPER))
 			for i in range(3):
 				body.append(_b("StatusLED", Vector3(0.22 + i * 0.025, 0.058, 0.10), Vector3(0.009, 0.008, 0.008), AMBER))
 			parts.append(_part("case", "Keyboard Case", "plastic", 0.7, body))
@@ -1205,6 +1247,8 @@ static func _finish(title: String, color: Color, material: String, parts: Array)
 			data.damage = FOOD[part.id].damage
 			data.speed = 24.0
 			data.knockback = 1.0
+		for property in part.stats:
+			data[property] = part.stats[property]
 		data.make_read_only()
 		part.geometry.make_read_only()
 		var entry := {"spec": data, "geometry": part.geometry}
@@ -1223,8 +1267,8 @@ static func _finish(title: String, color: Color, material: String, parts: Array)
 	return recipe
 
 
-static func _b(label: String, position: Vector3, size: Vector3, color: Color, rotation: Vector3 = Vector3.ZERO) -> Dictionary:
-	return _geometry("box", label, position, size, color, rotation)
+static func _b(label: String, position: Vector3, size: Vector3, color: Color, rotation: Vector3 = Vector3.ZERO, cell: Vector2i = Vector2i(-1, -1)) -> Dictionary:
+	return _geometry("box", label, position, size, color, rotation, cell)
 
 
 ## Lathed sections of the RPG silhouette, ordered from the nose (-Z) to the rear.
@@ -1273,7 +1317,7 @@ static func _shell(center: Vector3, size: Vector3, color: Color, open_top: bool 
 	return walls
 
 
-static func _geometry(type: String, label: String, position: Vector3, size: Vector3, color: Color, rotation: Vector3 = Vector3.ZERO) -> Dictionary:
+static func _geometry(type: String, label: String, position: Vector3, size: Vector3, color: Color, rotation: Vector3 = Vector3.ZERO, cell: Vector2i = Vector2i(-1, -1)) -> Dictionary:
 	# Spheres/rings are unit meshes with descriptor-local scaling.
 	var key := [type, Vector3.ONE if type in ["sphere", "torus"] else size]
 	if not _meshes.has(key):
@@ -1323,6 +1367,8 @@ static func _geometry(type: String, label: String, position: Vector3, size: Vect
 		basis = basis.scaled_local(Vector3(size.x, size.y / 0.16, size.z))
 	var descriptor := {"name": label, "mesh": _meshes[key], "material": _materials[color],
 		"transform": Transform3D(basis, position)}
+	if cell.x >= 0:
+		descriptor["cell"] = cell
 	descriptor.make_read_only()
 	return descriptor
 

@@ -81,8 +81,12 @@ static func finish(kind: String, id: String, material: String, d: Dictionary, in
 	var stock := _stock(kind, name, material, color)
 	var face: Array = INLAYS.get(kind + "/" + name, [])
 	var key_pos := Vector2i(-1, -1)
-	if name == "Key":
-		key_pos = Vector2i(index, id.trim_prefix("key_row_").to_int()) if kind == "keyboard" else Vector2i(index - 1, 4)
+	if name == "Key" or name == "CaseKey":
+		if d.has("cell"):
+			key_pos = d.cell
+		elif kind != "keyboard":
+			# Phone keypad digits share the bottom atlas row.
+			key_pos = Vector2i(index - 1, 4)
 	if kind == "water_cooler" and name == "Bottle":
 		stock = "rings"
 	elif kind == "lamp" and name == "Shade":

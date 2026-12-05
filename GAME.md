@@ -68,13 +68,15 @@ The `F` / right-shoulder binding is contextual. It first drives an active plane,
 
 | Furnishings | Example Roles And Pieces |
 | --- | --- |
-| Chair, keyboard, monitor, phone | Chair arms before back/base/seat; quick key rows and spacebar before keyboard case; CRT stand, glass, bezel, tube housing |
+| Chair, keyboard, monitor, phone | Chair arms before back/base/seat; individual keyboard keys before the empty keyboard carcass; CRT stand, glass, bezel, tube housing |
 | Desk, table, cabinet, copier, server rack | Removable furniture panels, drawers, and substantial chassis pieces; broad/heavy throws need clearance |
 | Cushion, couch, plant, bin, lamp, whiteboard | Soft upholstery, small fittings, and larger frames/panels provide varied cadence and displacement |
 | Extinguisher, water cooler, coffee machine, microwave, fridge | Appliance fittings and bodies; only the extinguisher's final pressurized tank has the rocket special |
 | Toilet, sink, dispenser | Sanitary fixtures are weapons too: toilet tank lid, seat lid, seat ring, flush lever, cistern, then bowl/pedestal |
 
 Every successful throw consumes the next component or launches the remaining assembly intact. Charge is continuous: `clamp(held_seconds / 0.5, 0, 1)` scales damage from 1.0 to 1.5 times base, speed from 1.0 to 1.45, and knockback from 1.0 to 1.4. Holding longer adds no power or extra consumption. Each release throws once, using the piece’s catalog recovery. A left press during recovery begins building power when recovery ends; an early release queues a tap using the aim at release. The server measures charge, enforces recovery and a 64-piece flying/debris cap, and checks the physical source is within 4.5 metres and visible through architecture. A rejected release spends no piece. The HUD names the next piece and remaining count.
+
+The keyboard is a 20-shot pocket shotgun. Tapping Attack throws one keycap and keeps the rest of the keyboard; a full charge (85% or more) releases up to ten front keys in one cone-shaped blast. Ten-key blasts use a 0.55 second recovery, so a full keyboard gives exactly two charged shots before only the carcass is left to throw. Pellet damage falls from full value within 3 metres to 35% at 12 metres, the spread widens with distance, and only the first pellet on a victim applies knockback; later pellets still deal damage. Loose keys puff and disappear on world impact instead of accumulating as debris.
 
 Physical heavy is independent of charge: a piece is heavy at mass >= 5 kg or authored longest extent >= 0.85 m. A charged small piece remains light; an uncharged heavy piece remains heavy. Throws create full-size compound `RigidBody3D` components at the exact source position/orientation, with inherited point velocity (including the source's angular contribution) plus launch velocity and authored launch spin. They use gravity, CCD, contact reporting, rotation, impact bounce, and a 25-second lifetime, not manually advanced box-sweep projectiles. Sleep or at least 0.5 seconds below 2 m/s disarms them; waking does not automatically rearm them.
 
@@ -121,7 +123,7 @@ Every other item currently has only its default throw.
 
 ### Hotkeys
 
-The keyboard's Hotkeys alt: while Attack is held, the keyboard fires one keycap every 0.1 seconds, front row first, with no charge. Each keycap flies at 60 m/s with a small random spread and deals 3 damage with light knockback; it disappears after 2 seconds and cannot be picked up. The four key rows hold 14 keys each (56 shots); keys vanish from the held keyboard as they fire, and a row is removed once its last key is gone. The space bar and case then throw normally. A Riot Shield (held or placed) blocks keycaps without losing a piece. Five keycap hits count as one hit on a CRT bot. NPCs never roll Hotkeys. Keycaps replicate as `keycap` projectiles, and the holder's fired count travels in the actor snapshot (`keys`). `tests/hotkeys.gd` covers the behavior.
+The keyboard's Hotkeys alt: while Attack is held, the keyboard fires one keycap every 0.1 seconds, front key first, with no charge. Each keycap flies at 60 m/s with a small random spread and deals 3 damage with light knockback; it disappears after 2 seconds and cannot be picked up. The keyboard's twenty individual keys give twenty shots, disappearing from the held keyboard one at a time. The bare case then throws normally. A Riot Shield (held or placed) blocks keycaps without losing a piece. Five keycap hits count as one hit on a CRT bot. NPCs never roll Hotkeys. Keycaps replicate as `keycap` projectiles. `tests/hotkeys.gd` covers the behavior.
 
 ### Smoke Break
 

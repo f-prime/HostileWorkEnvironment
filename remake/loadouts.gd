@@ -25,9 +25,8 @@ const DEFAULT_NAME := "Throw"
 const DESK_CREDITS := 2
 const SEAT_SECONDS := 0.5
 const HOT_SEAT_DAMAGE_SCALE := 0.70
-## Hotkeys: holding Attack with a keyboard fires its key rows one keycap at a time.
-## The space bar and case still throw normally once the key rows are gone.
-const KEYS_PER_ROW := 14
+## Hotkeys: holding Attack with a keyboard fires one loose keycap at a time.
+## The empty carcass still throws normally once every key is gone.
 const KEY_SHOT_INTERVAL := 0.1
 const KEY_SHOT_DAMAGE := 3.0
 const KEY_SHOT_KNOCKBACK := 0.6
@@ -65,8 +64,9 @@ static func item_label(kind: String) -> String:
 	return "PERK" if PERKS.has(kind) else kind.to_upper()
 
 
+## True for an individual keyboard keycap part such as `k00`.
 static func is_key_row(part: String) -> bool:
-	return part.begins_with("key_row_")
+	return part.length() == 3 and part.begins_with("k") and part.substr(1).is_valid_int()
 
 
 static func has_alt(kind: String) -> bool:

@@ -497,7 +497,7 @@ func debris_and_damage(actor: Node, victim: Node) -> void:
 		game._shot_contact(shot, limb, limb.global_position, Vector3.UP)
 	check(is_equal_approx(victim.health, health - shot.damage), "one projectile damages same player only once across eleven limbs")
 	check(victim._rig.stagger == 0.0, "a thrown chair hits a moving player without weakening movement controls")
-	check(game.audio.events_played == cues_before + 1, "one body thud across all limb contacts, without UI tone or hard impact")
+	check(game.audio.events_played == cues_before, "non-lethal hits stay silent across all limb contacts")
 	game.audio.playback_enabled = was_enabled
 	check(shot.has_hit(victim.actor_id), "Main records victim identity")
 	check(game.projectiles.get(serial) == shot and not shot.is_queued_for_deletion() and not shot.freeze,

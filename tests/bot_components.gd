@@ -91,6 +91,34 @@ func _run() -> void:
 	bot.think(0.1, actor, game)
 	check(bot._charge_started < 0.0, "Authoritative state clear discards local hold")
 
+	# Keyboard ammunition: full blasts only at close range, and the bare case is spent.
+	enemy.health = 100.0
+	actor.set_weapon("keyboard", Catalog.component_ids("keyboard"))
+	bot._charge_started = -1.0
+	bot._charge_kind = ""
+	bot._charge_component = ""
+	bot._attack_at = 0.0
+	enemy.global_position = actor.global_position + Vector3(0, 0, -6)
+	bot.think(0.1, actor, game)
+	check(bot._hold == Catalog.FULL_CHARGE_SECONDS, "Keyboard bot charges a blast at useful range")
+	enemy.global_position = actor.global_position + Vector3(0, 0, -2)
+	bot._charge_started = -1.0
+	bot._attack_at = 0.0
+	bot.think(0.1, actor, game)
+	check(bot._hold == 0.08, "Keyboard bot taps single keys at point-blank")
+	enemy.global_position = actor.global_position + Vector3(0, 0, -12)
+	bot._charge_started = -1.0
+	bot._attack_at = 0.0
+	bot.think(0.1, actor, game)
+	check(bot._hold == 0.08, "Keyboard bot avoids blasting from long range")
+	actor.set_weapon("keyboard", PackedStringArray(["case"]))
+	bot._charge_started = -1.0
+	bot._charge_component = ""
+	bot._attack_at = 0.0
+	game.actions.clear()
+	bot.think(0.1, actor, game)
+	check(not game.actions.has("charge") and not game.actions.has("fire"), "A bare keyboard carcass is spent ammunition")
+
 	actor.set_weapon("", PackedStringArray())
 	var pickup := Pickup.new()
 	pickup.kind = "cabinet"

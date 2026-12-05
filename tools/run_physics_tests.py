@@ -18,6 +18,7 @@ SUITES = {
     "actor": ("active_ragdoll.gd", rb"ACTIVE_RAGDOLL failures=0"),
     "furniture": ("physical_furniture.gd", rb"PHYSICAL FURNITURE: PASS \(0 failures; .*\)"),
     "projectiles": ("rigid_projectiles.gd", rb"RIGID PROJECTILES: 0 failures"),
+    "keyboard": ("keyboard_volley.gd", rb"KEYBOARD VOLLEY: PASS \(\d+ checks, 0 failures\)"),
     "integration": ("physics_integration.gd", rb"PHYSICS INTEGRATION: PASS \(\d+ checks, 0 failures\)"),
     "nav": ("physical_navigation.gd", rb"PHYSICAL NAVIGATION: 0 failures"),
     "replication": ("physics_replication.gd", rb"PHYSICS REPLICATION: PASS \(0 failures\)"),

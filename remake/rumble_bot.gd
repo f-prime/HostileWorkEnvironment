@@ -45,6 +45,9 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 	var feet: Vector3 = actor.global_position
 	var eye: Vector3 = feet + Vector3.UP * 1.4
 	var armed: bool = not actor.weapon_kind.is_empty() and not actor.remaining_parts.is_empty()
+	# A keyboard with only its carcass left is spent ammunition, not a weapon.
+	if actor.weapon_kind == "keyboard" and actor.remaining_parts.size() == 1 and actor.remaining_parts[0] == "case":
+		armed = false
 	var component_id: String = actor.remaining_parts[0] if armed else ""
 	var component: Dictionary = Catalog.component(actor.weapon_kind, component_id) if armed else {}
 	if not armed or actor.weapon_kind != _charge_kind or component_id != _charge_component:
@@ -113,7 +116,11 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 		_charge_started = -1.0
 	var distance: float = feet.distance_to(enemy.global_position) if has_enemy else INF
 	if _charge_started < 0.0:
-		_hold = Catalog.FULL_CHARGE_SECONDS if distance >= 8.0 else 0.08
+		if actor.weapon_kind == "keyboard":
+			# Full charge only as a close-range key blast; otherwise tap single keys.
+			_hold = Catalog.FULL_CHARGE_SECONDS if _keyboard_volley_ready(actor) and distance >= 3.5 and distance <= 9.0 else 0.08
+		else:
+			_hold = Catalog.FULL_CHARGE_SECONDS if distance >= 8.0 else 0.08
 	var engaged: bool = armed and visible_enemy and distance < 17.0 and enemy.protected_until <= now
 	var goal: Vector3 = feet
 	if has_pickup:
@@ -234,9 +241,11 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 			game.perform_action(actor.actor_id, "charge", {})
 			_charge_started = float(game.charge_starts.get(actor.actor_id, -1.0))
 		elif _charge_started >= 0.0 and now - _charge_started >= _hold:
+			var volley: bool = actor.weapon_kind == "keyboard" and _keyboard_volley_ready(actor) and _hold >= Catalog.FULL_CHARGE_SECONDS
 			game.perform_action(actor.actor_id, "fire", {})
 			_charge_started = -1.0
-			_attack_at = now + float(component.recovery) + randf_range(0.15, 0.4)
+			var recovery := Catalog.KEYBOARD_VOLLEY_RECOVERY if volley else float(component.recovery)
+			_attack_at = now + recovery + randf_range(0.15, 0.4)
 	if has_enemy and visible_enemy and aligned and distance < 1.7 and enemy.protected_until <= now and now >= _shove_at:
 		game.perform_action(actor.actor_id, "shove", {})
 		_charge_started = -1.0
@@ -247,6 +256,10 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 	# than launching across the stairwell and landing on a rail or the far slab.
 	input["sprint"] = not engaged and absf(goal.y - feet.y) < 0.7 and (_waypoint >= _route.size() or absf(_route[_waypoint].y - feet.y) < 0.15)
 	return input
+
+
+func _keyboard_volley_ready(actor: RumbleActor) -> bool:
+	return actor.remaining_parts.size() >= 2 and actor.remaining_parts[0].begins_with("k") and actor.remaining_parts[1].begins_with("k")
 
 
 func _visible(actor: RumbleActor, from: Vector3, to: Vector3, destination: CollisionObject3D = null) -> bool:

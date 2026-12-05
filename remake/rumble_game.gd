@@ -1798,6 +1798,11 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 					return
 			var spec := Catalog.component(actor.weapon_kind, component_id)
 			var charge := 0.0 if prop.kind == "helicopter_key" or component_id == "memo" else clampf(elapsed / Catalog.FULL_CHARGE_SECONDS, 0.0, 1.0)
+			if not quick and actor.weapon_kind == "keyboard" and charge >= Catalog.KEYBOARD_VOLLEY_CHARGE:
+				var keys := _keyboard_volley_parts(prop)
+				if keys.size() >= 2:
+					_fire_keyboard_volley(actor, prop, keys, charge, now)
+					return
 			var direction := actor.shot_direction() if component_id == "memo" else actor.get_aim_direction()
 			var source := prop.component_world_transform(component_id)
 			var release := Transform3D(source.basis, source * spec.bounds.get_center())
@@ -1874,6 +1879,73 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				var flat := Vector3(offset.x, 0.0, offset.z)
 				if minion.owner_id != id and flat.length() < 2.1 and absf(offset.y) < 1.2 and facing.normalized().dot(flat.normalized()) > 0.3:
 					_hit_minion(minion, id)
+
+
+## Leading loose keys a charged keyboard throw can spend; the case always stays.
+func _keyboard_volley_parts(prop: RumblePickup) -> PackedStringArray:
+	var keys := PackedStringArray()
+	for id in prop.remaining_parts:
+		if not id.begins_with("k"):
+			break
+		keys.append(id)
+		if keys.size() >= Catalog.KEYBOARD_VOLLEY_SIZE:
+			break
+	return keys
+
+
+func _keyboard_pellet_direction(direction: Vector3, index: int, count: int) -> Vector3:
+	var up := Vector3.UP if absf(direction.y) < 0.99 else Vector3.RIGHT
+	var basis := Basis.looking_at(direction, up)
+	var spread := deg_to_rad(Catalog.KEYBOARD_VOLLEY_SPREAD_DEGREES)
+	var radius := spread * (0.35 + 0.65 * float(index) / float(maxi(count - 1, 1)))
+	var angle := TAU * float(index) / float(maxi(count, 1))
+	return (basis * Vector3(cos(angle) * radius, sin(angle) * radius, -1.0)).normalized()
+
+
+func _fire_keyboard_volley(actor: RumbleActor, prop: RumblePickup, keys: PackedStringArray, charge: float, now: float) -> void:
+	var direction := actor.get_aim_direction()
+	var inherited: Array[Vector3] = []
+	for key in keys:
+		inherited.append(prop.component_velocity(key))
+	var key_bounds := Catalog.assembly_bounds("keyboard", keys)
+	var center := prop.global_transform * key_bounds.get_center()
+	var offset := _throw_release_offset(actor, prop, prop.global_transform, center, false)
+	# Launch every pellet from one muzzle in front of the carcass; the spread
+	# comes from the directions, not from the physical keyboard layout.
+	var muzzle := center + offset + direction * 0.32
+	var remaining := prop.remaining_parts.duplicate()
+	for key in keys:
+		remaining.remove_at(remaining.find(key))
+	prop.set_parts(remaining)
+	var exclusions := actor.collision_rids() + _pickup_rids(prop)
+	var volley := {"knock": {}, "shield": {}}
+	for index in keys.size():
+		var key := keys[index]
+		var spec := Catalog.component("keyboard", key)
+		var pellet := _keyboard_pellet_direction(direction, index, keys.size())
+		var up := Vector3.UP if absf(pellet.y) < 0.99 else Vector3.RIGHT
+		var release := Transform3D(Basis.looking_at(pellet, up), muzzle)
+		_make_throw_room()
+		projectile_serial += 1
+		var shot := _spawn_shot(projectile_serial, actor.actor_id, "keyboard", key, charge, release, inherited[index] + pellet * float(spec.speed) * lerpf(1.0, 1.45, charge))
+		shot.damage = Catalog.KEYBOARD_PELLET_DAMAGE * lerpf(1.0, 1.5, charge)
+		shot.set_meta("keyboard_pellet", true)
+		shot.set_meta("volley_origin", muzzle)
+		shot.set_meta("volley", volley)
+		shot.arm(actor.actor_id, exclusions)
+		actor.apply_impulse(-direction * shot.mass * 0.6)
+	attack_ready[actor.actor_id] = now + Catalog.KEYBOARD_VOLLEY_RECOVERY
+	actor.protected_until = 0.0
+	_broadcast("combat_event", ["fire", actor.actor_id, 0, muzzle, "keyboard", keys[0]])
+	if remaining.is_empty():
+		_release_hold(actor.actor_id)
+		prop.set_available(false)
+		if prop.dynamic_drop:
+			_remove_drop(prop.pickup_id)
+		else:
+			pickup_returns[prop.pickup_id] = now + 18.0
+	else:
+		actor.set_weapon(prop.kind, remaining)
 
 
 func _can_punch(actor: RumbleActor) -> bool:
@@ -2163,31 +2235,28 @@ func _fire_keycap(actor: RumbleActor) -> void:
 	var prop: RumblePickup = pickups.get(held_bodies[id])
 	if not prop or prop.holder_id != id or prop.remaining_parts.is_empty() or not LoadoutRules.is_key_row(prop.remaining_parts[0]):
 		return
-	var row := prop.remaining_parts[0]
-	var art := prop.component_art(row)
+	var key := prop.remaining_parts[0]
+	var art := prop.component_art(key)
 	var origin: Vector3
-	if art and prop.keys_fired < art.get_child_count():
-		origin = (art.get_child(prop.keys_fired) as Node3D).global_position
+	if art and art.get_child_count() > 0:
+		origin = (art.get_child(0) as Node3D).global_position
 	else:
-		origin = prop.component_world_transform(row) * Catalog.component(prop.kind, row).bounds.get_center()
+		origin = prop.component_world_transform(key) * Catalog.component(prop.kind, key).bounds.get_center()
 	var direction := _throw_direction(actor, prop, origin, actor.get_aim_direction())
 	var spread := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * LoadoutRules.KEY_SHOT_SPREAD
 	direction = (direction + spread).normalized()
 	_make_throw_room()
 	projectile_serial += 1
-	var shot := _spawn_shot(projectile_serial, id, "keycap", "key", 0.0, Transform3D(Basis(Vector3.UP, actor.aim_yaw), origin), prop.component_velocity(row) + direction * LoadoutRules.KEY_SHOT_SPEED)
+	var shot := _spawn_shot(projectile_serial, id, "keycap", "key", 0.0, Transform3D(Basis(Vector3.UP, actor.aim_yaw), origin), prop.component_velocity(key) + direction * LoadoutRules.KEY_SHOT_SPEED)
 	shot.arm(id, actor.collision_rids() + _pickup_rids(prop))
 	shot.damage = LoadoutRules.KEY_SHOT_DAMAGE
 	shot.knockback = LoadoutRules.KEY_SHOT_KNOCKBACK
 	attack_ready[id] = now + LoadoutRules.KEY_SHOT_INTERVAL
 	actor.protected_until = 0.0
 	_broadcast("combat_event", ["fire", id, 0, origin, "keycap", "key"])
-	if prop.keys_fired + 1 < LoadoutRules.KEYS_PER_ROW:
-		prop.show_keys_fired(prop.keys_fired + 1)
-		return
-	# The row is spent: drop it and start the next one.
-	prop.show_keys_fired(0)
-	var remaining := prop.remaining_parts.slice(1)
+	# The key is spent: the held keyboard loses that keycap immediately.
+	var remaining := prop.remaining_parts.duplicate()
+	remaining.remove_at(0)
 	prop.set_parts(remaining)
 	actor.set_weapon(prop.kind, remaining)
 	prop.show_keys_fired(0)
@@ -2858,6 +2927,8 @@ func _spawn_shot(serial: int, owner: int, kind: String, component_id: String, ch
 	shot.heavy = bool(spec.heavy)
 	shot.damage = float(spec.damage) if kind in Catalog.OBJECTIVE_ITEMS or Catalog.FOOD.has(kind) else float(spec.damage) * lerpf(1.0, 1.5, charge)
 	shot.knockback = float(spec.knockback) * lerpf(1.0, 1.4, charge)
+	# Loose keycaps are one-use ammunition: they puff and vanish on impact.
+	shot.vanishes_on_impact = kind == "keyboard" and component_id.begins_with("k")
 	shot.simulation_enabled = multiplayer.is_server()
 	shot.contacted.connect(_shot_contact)
 	if kind in Catalog.DESK_GRENADES:
@@ -3081,16 +3152,26 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 			shot.armed = false
 			_detonate_memo(shot, at + _normal * 0.08, shielded, float(absorbed.get("penetration", 0.35)))
 			return
+		if shot.has_meta("keyboard_pellet") and _volley_shield_spent(shot, shielded):
+			# One piece of furniture absorbs the first pellet; the rest batter it harmlessly.
+			shot.armed = false
+			if shot.vanishes_on_impact:
+				_remove_shot(shot)
+			return
 		shot.armed = false
 		if shot.kind == "keycap" and is_shielding(actors[shielded]):
 			# A Riot Shield shrugs off keycaps without losing a piece.
 			_broadcast("combat_event", ["block", shielded, shot.owner_id, at, supply.kind])
 			return
 		_held_shield_impact(supply, shielded, shot.owner_id, shot.mass, shot.impact_velocity.length(), "impact", at, shot.damage, shot.knockback)
+		if shot.vanishes_on_impact:
+			_remove_shot(shot)
 		return
 	if crane and collider.has_meta("salvage_crane") and not shot.is_office_rocket():
 		crane.strike(clampf(shot.damage,4,35))
 		shot.armed = false
+		if shot.vanishes_on_impact:
+			_remove_shot(shot)
 		return
 	if not shot.is_office_rocket() and _hit_focus_boss(collider,shot.owner_id,shot.damage):
 		shot.armed = false
@@ -3108,6 +3189,8 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 		return
 	if roof.hit_helicopter(shot, collider):
 		shot.armed = false
+		if shot.vanishes_on_impact:
+			_remove_shot(shot)
 		return
 	if collider is Minion:
 		var minion: Minion = collider
@@ -3121,6 +3204,8 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 					return
 				minion.set_meta("key_chips", 0)
 			_hit_minion(minion, shot.owner_id)
+		if shot.vanishes_on_impact:
+			_remove_shot(shot)
 		return
 	var target := _actor_for(collider)
 	if shot.kind in Catalog.OBJECTIVE_ITEMS:
@@ -3132,17 +3217,28 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 		return
 	if target and target.health > 0.0 and not shot.has_hit(target.actor_id):
 		shot.record_hit(target.actor_id)
-		if _shield_blocks(target, target.global_position - shot.impact_velocity):
-			shot.armed = false
-			if shot.kind == "keycap":
-				_broadcast("combat_event", ["block", target.actor_id, shot.owner_id, at, target.weapon_kind])
-			else:
-				_shield_hit(target, shot.owner_id, at)
-			return
-		var landed := _can_damage(target, shot.owner_id)
-		_thrown_hit(target, shot, at)
-		if landed and shot.has_meta("hot_seat"):
-			_seat(target)
+		if shot.has_meta("keyboard_pellet"):
+			if _shield_blocks(target, target.global_position - shot.impact_velocity):
+				shot.armed = false
+				# The first blocked pellet costs one shield piece; the rest are wasted.
+				if not _volley_shield_spent(shot, target.actor_id):
+					_shield_hit(target, shot.owner_id, at)
+				if shot.vanishes_on_impact:
+					_remove_shot(shot)
+				return
+			_keyboard_pellet_hit(target, shot, at)
+		else:
+			if _shield_blocks(target, target.global_position - shot.impact_velocity):
+				shot.armed = false
+				if shot.kind == "keycap":
+					_broadcast("combat_event", ["block", target.actor_id, shot.owner_id, at, target.weapon_kind])
+				else:
+					_shield_hit(target, shot.owner_id, at)
+				return
+			var landed := _can_damage(target, shot.owner_id)
+			_thrown_hit(target, shot, at)
+			if landed and shot.has_meta("hot_seat"):
+				_seat(target)
 	if shot.charged >= 0.8 and not shot.has_meta("burst_spent") and str(Catalog.component(shot.kind, shot.component_id).special) == "rocket":
 		shot.set_meta("burst_spent", true)
 		for nearby: RumbleActor in actors.values():
@@ -3156,9 +3252,14 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 		_broadcast("combat_event", ["block", 0, shot.owner_id, at, supply.kind])
 		if not supply.remaining_parts.is_empty() and shot.kind != "keycap":
 			_break_piece(supply, supply.remaining_parts[0])
+		if shot.vanishes_on_impact:
+			_remove_shot(shot)
 		return
 	if not target:
 		_part_impact(shot, collider, supply, at, _normal)
+		if shot.vanishes_on_impact:
+			_remove_shot(shot)
+			return
 	if supply and supply.available and not _reserved_tool(supply) and not Catalog.FOOD.has(supply.kind) \
 			and supply.kind not in Catalog.OBJECTIVE_ITEMS and projectiles.size() < 64:
 		var momentum := shot.mass * shot.impact_velocity.length()
@@ -3294,6 +3395,34 @@ func _thrown_hit(target: RumbleActor, shot: RumbleProjectile, at: Vector3) -> vo
 	_damage(target, shot.owner_id, shot.damage, impulse, shot.kind, at, "", false)
 
 
+## Marks the one piece of carried furniture a keyboard volley may spend on a
+## victim. Returns true when this victim already absorbed its pellet.
+func _volley_shield_spent(shot: RumbleProjectile, victim: int) -> bool:
+	var volley: Dictionary = shot.get_meta("volley", {})
+	if not volley.has("shield"):
+		return false
+	if volley.shield.has(victim):
+		return true
+	volley.shield[victim] = true
+	return false
+
+
+## One keycap from the charged blast: damage falls off past point-blank and only
+## the first pellet per victim applies knockback.
+func _keyboard_pellet_hit(target: RumbleActor, shot: RumbleProjectile, at: Vector3) -> void:
+	var volley: Dictionary = shot.get_meta("volley", {})
+	var first := true
+	if volley.has("knock"):
+		first = not volley.knock.has(target.actor_id)
+		volley.knock[target.actor_id] = true
+	var origin: Vector3 = shot.get_meta("volley_origin", shot.global_position)
+	var span := maxf(0.001, Catalog.KEYBOARD_PELLET_RANGE_MIN - Catalog.KEYBOARD_PELLET_RANGE_FULL)
+	var far := clampf((origin.distance_to(at) - Catalog.KEYBOARD_PELLET_RANGE_FULL) / span, 0.0, 1.0)
+	var scale := lerpf(1.0, Catalog.KEYBOARD_PELLET_MIN_SCALE, far)
+	var impulse := shot.impact_velocity.normalized() * shot.knockback if first else Vector3.ZERO
+	_damage(target, shot.owner_id, shot.damage * scale, impulse, shot.kind, at, "", false)
+
+
 func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3, weapon: String, at: Vector3 = Vector3.INF, component: String = "", can_stagger := true) -> void:
 	var food_poison := attacker == 0 and weapon == "food_poison"
 	if food_poison:
@@ -3309,8 +3438,8 @@ func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3
 	var lethal := target.health <= 0.0
 	if lethal and weapon == "rpg" and component == "memo":
 		target._rig.scatter(impulse)
-	_broadcast("combat_event", ["ko" if lethal else "hit", attacker, target.actor_id, at if at.is_finite() else target.position + Vector3.UP, weapon, component])
 	if lethal:
+		_broadcast("combat_event", ["ko", attacker, target.actor_id, at if at.is_finite() else target.position + Vector3.UP, weapon, component])
 		if target.riding:
 			segway.park(actors)
 		_end_grapple(target.actor_id)
