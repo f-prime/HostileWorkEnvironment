@@ -111,6 +111,8 @@ var burn_effects: Dictionary = {}
 var pickup_returns: Dictionary = {}
 var pending_peers: Dictionary = {}
 var ui: RumbleUI
+const TouchControls = preload("res://remake/touch_controls.gd")
+var touch: TouchControls
 var menu: SessionMenu
 var audio: GameAudio
 @onready var music := get_node_or_null("Music") as AudioStreamPlayer
@@ -140,7 +142,7 @@ var phase := "lobby":
 			if ui:
 				ui.close_desktop()
 				if value == "running" and not menu.is_open and DisplayServer.get_name() != "headless":
-					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+					_capture_play_pointer()
 		phase = value
 		if value == "running" and multiplayer.is_server():
 			for prop: RumblePickup in pickups.values():
@@ -265,6 +267,17 @@ func _ready() -> void:
 		desk_view.ui = ui
 		desk_view.menu = menu
 		add_child(desk_view)
+		if TouchControls.supported():
+			var layer := CanvasLayer.new()
+			layer.layer = 80
+			add_child(layer)
+			touch = TouchControls.new()
+			layer.add_child(touch)
+			desk_view.touch = touch
+			menu.touch_pointer = true
+			touch.action.connect(_touch_action)
+			touch.look.connect(_touch_look)
+			touch.interrupted.connect(_cancel_touch)
 		desk_view.prop_action.connect(func(action: String, index: int) -> void:
 			_send_action(action, {"index": index, "round": round_number, "desk_y": desk_view.yaw, "desk_p": desk_view.pitch}))
 		ui.name_input.text = menu.player_name
@@ -535,6 +548,8 @@ func leave_session(message: String = "") -> void:
 
 
 func _exit_tree() -> void:
+	if touch:
+		Input.emulate_mouse_from_touch = true
 	var peer := multiplayer.multiplayer_peer
 	if peer:
 		peer.close()
@@ -548,7 +563,7 @@ func _enter_match() -> void:
 	lobby_caster.hide()
 	menu.set_match_active(true)
 	if DisplayServer.get_name() != "headless" and not menu.is_open:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_capture_play_pointer()
 	audio.set_ambience(true)
 	_update_local_ui(0.0)
 
@@ -934,10 +949,69 @@ func _begin_round() -> void:
 	if ui:
 		ui.show_match()
 		if not menu.is_open and DisplayServer.get_name() != "headless":
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			_capture_play_pointer()
+
+
+func _capture_play_pointer() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if touch else Input.MOUSE_MODE_CAPTURED
+
+
+func _update_touch() -> void:
+	var mode := ""
+	var actor: RumbleActor
+	if phase in ["setup", "running", "overtime"] and not actors.is_empty():
+		actor = actors.get(multiplayer.get_unique_id())
+	if actor and not menu.is_open and get_window().has_focus():
+		if phase == "setup" and desk_view.actor:
+			mode = "screen" if desk_view.focused else "desk"
+		elif phase in ["running", "overtime"] and actor.health > 0:
+			mode = "play"
+	if mode == "play":
+		var label := "Escape" if actor.grapple_holder else ("Down" if actor.piloting else "Crouch")
+		if touch.slide_label != label or touch.shield != is_shielding(actor):
+			touch.slide_label = label
+			touch.shield = is_shielding(actor)
+			touch.queue_redraw()
+	touch.set_mode(mode)
+	Input.emulate_mouse_from_touch = mode in ["", "screen"]
+
+
+func _cancel_touch() -> void:
+	if phase in ["running", "overtime"]:
+		local_charge = -1
+		audio.stop_charge()
+		_send_action("cancel")
+
+
+func _touch_look(offset: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.relative = offset
+	if phase == "setup":
+		desk_view._input(motion)
+	else:
+		_unhandled_input(motion)
+
+
+func _touch_action(key: String, pressed: bool) -> void:
+	if menu.is_open:
+		return
+	if key == "menu" and pressed:
+		menu.open_menu()
+	elif key == "back" and pressed:
+		desk_view.set_focus(false)
+	elif key in ["attack", "charged_throw", "interact", "place_shield", "shove"]:
+		var event := InputEventAction.new()
+		event.action = key
+		event.pressed = pressed
+		if phase == "setup":
+			desk_view._input(event)
+		else:
+			_unhandled_input(event)
 
 
 func _menu_changed(open: bool) -> void:
+	if touch:
+		_update_touch()
 	if open:
 		sprint_latched = false
 		local_charge = -1.0
@@ -954,7 +1028,7 @@ func _input_active() -> bool:
 			if Input.is_action_pressed(action):
 				return false
 		wait_for_desk_keys = false
-	return not dedicated and phase in ["running", "overtime"] and not menu.is_open and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	return not dedicated and phase in ["running", "overtime"] and not menu.is_open and ((touch and touch.mode == "play") or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1192,10 +1266,10 @@ func _physics_process(delta: float) -> void:
 	var input := {"move": Vector2.ZERO, "yaw": local_yaw, "pitch": local_pitch}
 	if _input_active():
 		# The existing power_tool input bit carries the held Attack button.
-		input.power_tool = Input.is_action_pressed("attack")
+		input.power_tool = Input.is_action_pressed("attack") or (touch and touch.held("attack"))
 		var flying := roof.pilot == local_id
 		# Keep the original secondary binding so saved mouse/controller remaps still work.
-		input.focus = Input.is_action_pressed("charged_throw") and not flying and not planes.has(local_id)
+		input.focus = (Input.is_action_pressed("charged_throw") or (touch and touch.held("charged_throw"))) and not flying and not planes.has(local_id)
 		if not flying and menu.toggle_sprint and Input.is_action_just_pressed("sprint"):
 			sprint_latched = not sprint_latched
 		for device in Input.get_connected_joypads():
@@ -1205,14 +1279,20 @@ func _physics_process(delta: float) -> void:
 				local_yaw -= look.x * delta * 2.8
 				local_pitch = clampf(local_pitch - look.y * delta * 2.3, -1.45, 1.45)
 		input.merge({"move": Input.get_vector("move_left", "move_right", "move_forward", "move_back"), "yaw": local_yaw, "pitch": local_pitch, "sprint": sprint_latched if menu.toggle_sprint and not flying else Input.is_action_pressed("sprint"), "jump": Input.is_action_pressed("jump"), "slide": Input.is_action_pressed("slide")}, true)
-		if Input.is_action_just_pressed("jump") and not flying and not planes.has(local_id):
+		if (Input.is_action_just_pressed("jump") or (touch and touch.jump_pending)) and not flying and not planes.has(local_id):
 			input.jump = true
 			last_jump_tick = input_tick + 1
 		if not multiplayer.is_server() and input_tick + 1 - last_jump_tick <= 6:
 			input.jump_tick = last_jump_tick
+		if touch:
+			touch.jump_pending = false
+			input.move = (input.move + touch.movement).limit_length()
+			input.sprint = input.sprint or touch.movement.length() >= 0.9
+			input.jump = input.jump or touch.held("jump")
+			input.slide = input.slide or touch.held("slide")
 		var local_plane: PaperPlane = planes.get(local_id)
 		if local_plane:
-			input.merge({"move": Vector2.ZERO, "jump": false, "slide": false, "sprint": false, "plane_move": Input.get_vector("move_left", "move_right", "move_forward", "move_back"), "plane_yaw": local_yaw, "plane_pitch": local_pitch}, true)
+			input.merge({"move": Vector2.ZERO, "jump": false, "slide": false, "sprint": false, "plane_move": input.move, "plane_yaw": local_yaw, "plane_pitch": local_pitch}, true)
 			local_plane.set_pilot_aim(local_yaw, local_pitch)
 	if multiplayer.is_server():
 		if not dedicated:
@@ -3287,6 +3367,8 @@ func announce(text: String, kind: String = "info") -> void:
 
 
 func _process(delta: float) -> void:
+	if touch:
+		_update_touch()
 	if not multiplayer.is_server() and actors.has(segway.rider):
 		segway.follow(actors[segway.rider])
 	if connecting and _now() > connection_deadline:
@@ -3573,7 +3655,7 @@ func _update_local_ui(delta: float) -> void:
 		var target := hovered_piece.global_position if hovered_piece else hovered.interaction_point()
 		if not actor.camera.is_position_behind(target):
 			ui.place_prompt(actor.camera.unproject_position(target))
-	var board_visible := Input.is_action_pressed("scoreboard") and not menu.is_open
+	var board_visible := (Input.is_action_pressed("scoreboard") or (touch and touch.held("scoreboard"))) and not menu.is_open
 	ui.set_scoreboard(standings() if board_visible else [], board_visible)
 	var speed := Vector2(actor.velocity.x, actor.velocity.z).length()
 	if not actor.riding and speed > 1.0 and actor.is_on_floor() and actor.health > 0.0:
@@ -3852,7 +3934,7 @@ func _apply_snapshot(state: Dictionary, force_snap: bool = false) -> void:
 		elif phase == "setup":
 			ui.show_match()
 			if not menu.is_open and DisplayServer.get_name() != "headless":
-				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				_capture_play_pointer()
 	remaining = state.time
 	map_votes = state.get("map_votes", {})
 	event_name = state.event

@@ -8,6 +8,8 @@ var screen := MeshInstance3D.new()
 var eye := Camera3D.new()
 var chair_eye := Vector3.ZERO
 var focused := false
+const TouchControls = preload("res://remake/touch_controls.gd")
+var touch: TouchControls
 var yaw := 0.0
 var pitch := 0.0
 var looking_ahead := true
@@ -77,7 +79,7 @@ func stop() -> void:
 func set_focus(value: bool) -> void:
 	focused = value
 	if not menu.is_open:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if focused else Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if focused or touch else Input.MOUSE_MODE_CAPTURED
 	if focused:
 		ui.focus_app()
 	else:
@@ -151,7 +153,7 @@ func _update_straw_view() -> void:
 
 
 func peeking() -> bool:
-	return not focused and not menu.is_open and Input.is_action_pressed("jump")
+	return not focused and not menu.is_open and (Input.is_action_pressed("jump") or (touch and touch.held("jump")))
 
 
 func screen_pixel(mouse: Vector2) -> Vector2:

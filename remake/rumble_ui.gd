@@ -563,7 +563,13 @@ static func _xbox_name(event: InputEvent) -> String:
 	return ""
 
 
+const TouchControls = preload("res://remake/touch_controls.gd")
+var touch_hints := TouchControls.supported()
+
+
 func _binding(action: String, fallback: String) -> String:
+	if touch_hints and TouchControls.LABELS.has(action):
+		return TouchControls.LABELS[action].to_upper()
 	if not InputMap.has_action(action):
 		return fallback
 	var events := InputMap.action_get_events(action)
@@ -604,6 +610,8 @@ func _refresh_bindings() -> void:
 	var grab := _binding("interact", "E")
 	var standings := _binding("scoreboard", "TAB")
 	var movement := "/".join([_binding("move_forward", "W"), _binding("move_left", "A"), _binding("move_back", "S"), _binding("move_right", "D")])
+	if touch_hints:
+		movement = "LEFT STICK"
 	if using_controller and movement == "LEFT STICK/LEFT STICK/LEFT STICK/LEFT STICK":
 		movement = "LEFT STICK"
 	_lobby_controls.text = "%s move     %s jump     %s killstreak / shove" % [movement, _binding("jump", "SPACE"), shove]

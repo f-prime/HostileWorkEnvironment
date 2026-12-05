@@ -124,6 +124,9 @@ func open_menu(show_settings: bool = false) -> void:
 	_show_settings(show_settings)
 
 
+var touch_pointer := false
+
+
 func close_menu() -> void:
 	_cancel_binding()
 	if not is_open:
@@ -132,7 +135,7 @@ func close_menu() -> void:
 	is_open = false
 	_root.hide()
 	_lobby_button.visible = not hide_lobby_shortcut and not match_active
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if match_active and get_window().has_focus() else Input.MOUSE_MODE_VISIBLE
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if match_active and not touch_pointer and get_window().has_focus() else Input.MOUSE_MODE_VISIBLE
 	if not match_active and is_instance_valid(_previous_focus) and _previous_focus.is_visible_in_tree():
 		_previous_focus.grab_focus()
 	open_changed.emit(false)
