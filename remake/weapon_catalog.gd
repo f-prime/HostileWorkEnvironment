@@ -9,7 +9,7 @@ const KINDS := ["chair", "keyboard", "monitor", "cushion", "extinguisher", "copi
 	"shrub", "fence_board", "garden_rock", "helicopter_key", "cuck_chair", "helicopter_wreck", "rpg", "chainsaw", "felled_tree", "leaf_blower",
 	"bookcase", "cubicle_panel", "cubicle_return", "accounts_panel", "stall_partition", "stall_door", "reception_counter", "cafe_counter", "washstand", "mirror",
 	"poster", "chart", "locker", "bench", "strip_light", "outlet", "ceiling_light", "apple", "sandwich", "rotten_banana", "smoke_grenade", "explosive_grenade",
-	"yard_tire", "yard_wheel", "yard_car", "yard_wagon", "yard_beams", "yard_heap"]
+	"yard_tire", "yard_wheel", "yard_car", "yard_wagon", "yard_beams", "yard_heap", "keycap", "vape_pen"]
 const DESK_GRENADES := ["smoke_grenade", "explosive_grenade"]
 const DESK_GRENADE_FUSE := 0.9
 const MOUNTED := ["mirror", "poster", "chart", "strip_light", "outlet", "ceiling_light"]
@@ -449,6 +449,15 @@ static func _build_recipe(kind: String) -> Dictionary:
 	var material := "plastic"
 	var parts: Array = []
 	match kind:
+		"vape_pen":
+			# Smoke Break drop: a slim pen with a glowing tip.
+			return _finish("Vape Pen", DARK, "plastic", [_part("pen", "Vape Pen", "plastic", 0.05, [
+				_c("Body", Vector3(0, 0.055, 0), 0.009, 0.11, DARK, -1, Vector3(PI / 2, 0, 0)),
+				_c("Mouthpiece", Vector3(0, 0.055, -0.065), 0.006, 0.02, STEEL, -1, Vector3(PI / 2, 0, 0)),
+				_c("Tip", Vector3(0, 0.055, 0.057), 0.0095, 0.006, AMBER, -1, Vector3(PI / 2, 0, 0))])])
+		"keycap":
+			# A single key fired by the keyboard's Hotkeys alt; never placed in the world.
+			return _finish("Keycap", PAPER, "plastic", [_part("key", "Keycap", "plastic", 0.01, [_b("Key", Vector3(0, 0.012, 0), Vector3(0.034, 0.024, 0.030), PAPER)])])
 		"yard_tire", "yard_wheel":
 			title = "Spare Tire" if kind == "yard_tire" else "Trailer Wheel"
 			var upright := kind == "yard_wheel"

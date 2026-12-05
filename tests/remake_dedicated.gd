@@ -13,7 +13,7 @@ var custom_map_path := ""
 
 
 func physics_checks(authoritative: bool) -> void:
-	check(game.PROTOCOL == 38, "Protocol 38: synchronized Focus Group phases")
+	check(game.PROTOCOL == 39, "Protocol 39: synchronized Focus Group phases")
 	var state: Dictionary = game._snapshot()
 	check(state.frame is int and state.supplies.size() == game.arena.pickup_spawns.size() and state.planes.is_empty(), "frame, supplies, and empty plane state")
 	for data: Dictionary in state.actors:
