@@ -1316,7 +1316,7 @@ func _physics_process(delta: float) -> void:
 		if touch:
 			touch.jump_pending = false
 			input.move = (input.move + touch.movement).limit_length()
-			input.sprint = input.sprint or touch.movement.length() >= 0.9
+			input.sprint = input.sprint or touch.held("sprint") or touch.stick_axis.length() >= 0.9
 			input.jump = input.jump or touch.held("jump")
 			input.slide = input.slide or touch.held("slide")
 		var local_plane: PaperPlane = planes.get(local_id)

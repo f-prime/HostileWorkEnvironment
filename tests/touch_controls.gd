@@ -51,6 +51,9 @@ func run() -> void:
 	pad._process(0.05)
 	pad._process(0.1)
 	check(looks.size() == 2 and looks[0].y < 0 and looks[1].is_equal_approx(looks[0]*2), "Held Look stick turns continuously at a frame-independent rate")
+	finger(2, attack, true)
+	check(pad.held("attack") and pad.movement.x > 0.9 and pad.turning.y < 0, "Shoulder press leaves both thumbs on their sticks")
+	finger(2, attack, false)
 	finger(0, aim, false)
 	check(pad.movement == Vector2.ZERO and pad.turning.y < 0, "Releasing Move leaves Look active")
 	finger(1, aim, false)
@@ -71,7 +74,42 @@ func run() -> void:
 	finger(2, attack, true)
 	finger(2, attack, false, true)
 	check(pad.movement == Vector2.ZERO and pad.fingers.is_empty() and actions.size() == 3, "Cancellation stops all input without releasing a throw")
+	var buttons := pad._buttons()
+	finger(4, buttons.up, true)
+	check(pad.movement.is_equal_approx(Vector2.UP), "D-pad up moves forward")
+	drag(4, buttons.up + Vector2.RIGHT * pad._unit())
+	check(pad.movement.distance_to(Vector2(1,-1).normalized()) < 0.002, "One thumb can steer diagonally on the D-pad")
+	finger(4, buttons.up, false)
+	check(pad.movement == Vector2.ZERO, "Releasing D-pad stops digital movement")
 	finger(0, stick, true)
 	pad.set_mode("")
 	check(not pad.visible and pad.movement == Vector2.ZERO, "Leaving gameplay releases the stick")
+	pad.set_mode("play")
+	pad.shield = true
+	pad.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	for viewport_size: Vector2 in [Vector2(568,320), Vector2(844,390), Vector2(390,844), Vector2(1024,768)]:
+		pad.size = viewport_size
+		buttons = pad._buttons()
+		var bounds := Rect2(Vector2.ZERO, pad.size)
+		var targets := {}
+		for key: String in buttons:
+			var center: Vector2 = buttons[key]
+			var radius := Vector2.ONE * pad._unit()*0.62
+			targets[key] = pad._bar_rect(center, key) if pad._bar(key) else Rect2(center-radius, radius*2)
+		for key: String in ["move","look"]:
+			var center := pad._stick() if key == "move" else pad._look_stick()
+			var radius := Vector2.ONE * pad._unit()
+			targets[key] = Rect2(center-radius, radius*2)
+		for key: String in targets:
+			check(bounds.encloses(targets[key]), "%s fits %s" % [key, viewport_size])
+			for other: String in targets:
+				if other <= key:
+					continue
+				# Diagonal neighbours on the two diamonds have circular hit areas.
+				if not pad._bar(key) and not pad._bar(other):
+					var a: Rect2 = targets[key]
+					var b: Rect2 = targets[other]
+					check(a.get_center().distance_to(b.get_center()) >= (a.size.x+b.size.x)*0.5, "%s and %s have distinct hits" % [key, other])
+				else:
+					check(not targets[key].intersects(targets[other]), "%s and %s have distinct hits" % [key, other])
 	quit(1 if failed else 0)
