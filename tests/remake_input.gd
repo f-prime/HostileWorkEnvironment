@@ -210,7 +210,7 @@ func _run() -> void:
 	for i in 2:
 		mouse(MOUSE_BUTTON_LEFT, true)
 		mouse(MOUSE_BUTTON_LEFT, false)
-	check(actor.remaining_parts == parts.slice(3) and game.projectile_serial == serial + 3, "rapid clicks spend successive pieces without waiting")
+	check(actor.remaining_parts == parts.slice(2) and game.projectile_serial == serial + 2, "rapid clicks during one recovery launch only one more piece")
 	await wait_real(0.75)
 	ammo = actor.ammo
 	parts = actor.remaining_parts.duplicate()

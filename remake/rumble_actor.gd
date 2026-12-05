@@ -96,6 +96,9 @@ var _view_position := Vector3.ZERO
 var _view_velocity := Vector3.ZERO
 var _view_error := Vector3.ZERO
 var _view_grounded := false
+var _view_jumping := false
+var _view_buffer := 0.0
+var _view_coyote := 0.0
 var _view_staggered := false
 var _view_jump_held := false
 var _movement_shape := CapsuleShape3D.new()
@@ -133,6 +136,7 @@ var _impact: float = 0.0
 var _camera_gait_speed := 0.0
 var _launcher_kick := 0.0
 var _jump_held: bool = false
+var _last_jump_tick := -1
 var _settings_clock: float = 0.0
 var _base_fov: float = 78.0
 var _reduced_motion: bool = false
@@ -215,16 +219,19 @@ func simulate(delta: float, input: Dictionary) -> void:
 	elif is_local:
 		_view_age += delta
 		var jump := bool(input.get("jump", false))
-		var jump_started := jump and not _view_jump_held and grapple_target == 0
+		var jump_started := jump and not _view_jump_held
+		if input.has("jump_tick"):
+			jump_started = int(input.jump_tick) == int(input.get("input_tick", -1))
+		jump_started = jump_started and grapple_target == 0 and not bool(input.get("plane_control", false))
 		_view_jump_held = jump
 		if not _can_predict_view() or not input.has("input_tick"):
 			_view_inputs.clear()
 			return
 		var wish := _wish_velocity(input)
-		_view_inputs.append([int(input.input_tick), wish, delta, jump_started])
+		_view_inputs.append([int(input.input_tick), wish, delta, jump_started, aim_yaw, aim_pitch])
 		if _view_inputs.size() > VIEW_INPUT_LIMIT:
 			_view_inputs.pop_front()
-		_advance_view(wish, delta, jump_started)
+		_advance_view(wish, delta, jump_started, aim_yaw, aim_pitch)
 
 
 func _can_predict_view() -> bool:
@@ -232,17 +239,31 @@ func _can_predict_view() -> bool:
 		and motor_enabled and health > 0.0 and grapple_holder == 0 and seated_until <= Time.get_ticks_msec() * 0.001
 
 
-func _advance_view(wish: Vector3, delta: float, jump_started: bool) -> void:
-	if jump_started:
-		_view_grounded = false
+func _advance_view(wish: Vector3, delta: float, jump_started: bool, yaw: float, pitch: float) -> void:
+	var excluded := _rig.movement_exclusions()
+	if not _view_grounded and _view_velocity.y <= 0.0:
+		var floor_y := _rig.support_floor(_view_position, wish, excluded)
+		_view_grounded = _view_position.y - floor_y < (0.92 if _view_jumping else 1.12)
+	_view_buffer = ActiveRagdoll.JUMP_BUFFER if jump_started else maxf(0.0, _view_buffer - delta)
+	_view_coyote = ActiveRagdoll.COYOTE_TIME if _view_grounded else maxf(0.0, _view_coyote - delta)
 	if _view_grounded:
-		_view_velocity = ActiveRagdoll.ground_velocity(_view_velocity, wish, delta)
+		_view_jumping = false
+	if _view_buffer > 0.0 and _view_coyote > 0.0:
+		_view_velocity.y = maxf(0.0, _view_velocity.y) + ActiveRagdoll.JUMP_SPEED
+		_view_buffer = 0.0
+		_view_coyote = 0.0
+		_view_jumping = true
+		_view_grounded = false
+	var horizontal := Vector3(_view_velocity.x, 0, _view_velocity.z)
+	if _view_grounded:
+		_view_velocity = ActiveRagdoll.ground_velocity(horizontal, wish, delta)
 	else:
-		_view_velocity += ((wish - _view_velocity) * 1.8).limit_length(32.0) * delta
+		var gravity := 9.8 + (ActiveRagdoll.jump_gravity(_view_velocity.y) if _view_jumping else 0.0)
+		_view_velocity = ActiveRagdoll.accelerate(horizontal, wish, ActiveRagdoll.AIR_ACCEL, delta) + Vector3.UP * (_view_velocity.y - gravity * delta)
 	var destination := _view_origin + (_view_position + _view_velocity * delta - _view_origin).limit_length(MAX_VIEW_LEAD)
 	var motion := destination - _view_position
 	if not motion.is_zero_approx():
-		var slide := _rig.slide_motion(_view_position, motion, _rig.movement_exclusions(), aim_yaw, aim_pitch)
+		var slide := _rig.slide_motion(_view_position, motion, excluded, yaw, pitch)
 		_view_position += slide
 		if not slide.is_equal_approx(motion):
 			_view_velocity = slide / delta
@@ -258,19 +279,20 @@ func _reconcile_view(movement: Dictionary, snap: bool) -> void:
 		_view_inputs.pop_front()
 	_view_age = 0.0
 	_view_grounded = bool(movement.grounded)
+	_view_jumping = movement.get("jumping", false)
+	_view_buffer = movement.get("jump_buffer", 0.0)
+	_view_coyote = movement.get("coyote", 0.0)
 	_view_staggered = bool(movement.staggered)
 	_view_origin = _rig.targets[0][0].origin
 	_view_position = _view_origin
 	_view_velocity = _rig.targets[0][1]
-	_view_velocity.y = 0.0
 	# Reapply only the inputs that haven't reached this server pose. This
 	# changes the eye position; the replica rig stays on the server timeline.
 	if _can_predict_view():
 		for command: Array in _view_inputs:
-			_advance_view(command[1], command[2], command[3])
+			_advance_view(command[1], command[2], command[3], command[4], command[5])
 	_view_error = Vector3.ZERO
 	if was_predicting and not snap:
-		previous.y = _view_position.y
 		_view_error = (previous - _view_position).limit_length(0.25)
 
 
@@ -325,7 +347,12 @@ func _physics_process(delta: float) -> void:
 		var can_jump := grapple_holder == 0 and grapple_target == 0 and not riding \
 			and seated_until <= now and not bool(_motor_input.get("plane_control", false))
 		var motors := not piloting and motor_enabled and health > 0.0 and dead_until <= now
-		_rig.step(delta, wish, aim_yaw, jump and not _jump_held, motors, riding, aim_pitch, can_jump)
+		var jump_edge := jump and not _jump_held
+		if _motor_input.has("jump_tick"):
+			var edge := int(_motor_input.jump_tick)
+			jump_edge = edge > _last_jump_tick
+			_last_jump_tick = maxi(edge, _last_jump_tick)
+		_rig.step(delta, wish, aim_yaw, jump_edge, motors, riding, aim_pitch, can_jump)
 		last_input_tick = int(_motor_input.get("input_tick", last_input_tick))
 		_jump_held = jump
 	else:
@@ -777,7 +804,6 @@ func _process(delta: float) -> void:
 			if _can_predict_view():
 				_view_error = _view_error.lerp(Vector3.ZERO, blend)
 				_view_lead = _view_position + _view_error - _rig.bodies[0].global_position
-				_view_lead.y = 0.0
 			else:
 				_view_lead = _view_lead.lerp(Vector3.ZERO, blend)
 			eye += _view_lead

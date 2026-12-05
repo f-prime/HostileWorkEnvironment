@@ -103,6 +103,10 @@ func _run() -> void:
 	check(fast.position.z > 0.0 and fast.velocity.z > 0.0, "engine CCD and restitution bounce")
 	check(not fast.freeze and fast.simulation_enabled, "hit preserves simulated debris")
 	check(fast.impact_velocity.z < 0.0, "incoming velocity survives bounce")
+	fast.armed = false
+	check(fast.max_contacts_reported == 0, "spent debris no longer records contacts")
+	fast.arm(2, [])
+	check(fast.max_contacts_reported == 32 and fast.continuous_cd, "rearming restores full hit detection")
 	fast.free()
 
 	var spinning := shot(Vector3(10, 8, 0), Vector3.ZERO)

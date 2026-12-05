@@ -34,6 +34,10 @@ func frames(count: int, input: Dictionary = {}) -> void:
 
 
 func run() -> void:
+	var forward := Vector3.FORWARD * Actor.RUN_SPEED
+	var strafe := Actor.ActiveRagdoll.accelerate(forward, Vector3.RIGHT * Actor.RUN_SPEED, Actor.ActiveRagdoll.AIR_ACCEL, 1.0 / 60)
+	check(strafe.x > 0.0 and strafe.z == forward.z, "air strafe preserves forward momentum")
+	check(Actor.ActiveRagdoll.accelerate(strafe, Vector3.ZERO, Actor.ActiveRagdoll.AIR_ACCEL, 1.0 / 60) == strafe, "releasing movement in flight adds no braking")
 	box(Vector3(0, -0.25, 0), Vector3(160, 0.5, 160))
 	box(Vector3(4, 0.225, 15), Vector3(4, 0.45, 4))
 	box(Vector3(5, 0.8, 25), Vector3(6, 0.25, 4), 0.3)
@@ -98,6 +102,10 @@ func run() -> void:
 			break
 	check(buffered_takeoff, "a tap just before landing triggers the next jump")
 	await frames(150)
+	await frames(1, {"jump": false, "jump_tick": 200})
+	check(actor.velocity.y > 6.0, "next movement packet recovers a lost jump press")
+	await frames(55, {"jump": false, "jump_tick": 200})
+	check(actor.is_on_floor(), "retransmitted jump tick cannot jump twice")
 	actor.reset_at(Vector3(0, 0, 15))
 	var step_height := 0.0
 	for i: int in 150:
@@ -183,6 +191,7 @@ func run() -> void:
 		root.add_child(piece)
 		debris.append(piece)
 	await frames(52, {"move": Vector2.RIGHT, "sprint": true})
+	print("Debris crossing: ", actor.position, " velocity: ", actor.velocity)
 	check(actor.position.x > 5.5 and actor.velocity.x > 7.0 and absf(actor.position.y) < 0.12, "sprint crosses spent debris without snagging or stepping onto it")
 	for piece in debris:
 		piece.queue_free()

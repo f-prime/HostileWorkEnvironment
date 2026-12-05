@@ -13,7 +13,7 @@ var custom_map_path := ""
 
 
 func physics_checks(authoritative: bool) -> void:
-	check(game.PROTOCOL == 34, "Protocol 34: Floor Manager, shared salvage IDs, and custom map catalogs")
+	check(game.PROTOCOL == 35, "Protocol 35: predicted jumps and matched throw releases")
 	var state: Dictionary = game._snapshot()
 	check(state.frame is int and state.supplies.size() == game.arena.pickup_spawns.size() and state.planes.is_empty(), "frame, supplies, and empty plane state")
 	for data: Dictionary in state.actors:
@@ -428,6 +428,10 @@ func client() -> void:
 	var last_arrival := Time.get_ticks_msec()
 	var worst_gap := 0
 	var grip_samples := 0
+	var release_id := 0
+	var released_part := ""
+	var release_time := 0
+	var matched_throw := false
 	var end := Time.get_ticks_msec() + 10000
 	while Time.get_ticks_msec() < end:
 		await physics_frame
@@ -456,6 +460,20 @@ func client() -> void:
 				game.local_yaw += 0.008
 			var runner: RumbleActor = game.actors[id]
 			var held := runner._rig.held_pickup
+			if saw_ko and not released_part and is_instance_valid(held) and held.kind == "chair":
+				released_part = held.remaining_parts[0]
+				game.local_pitch = 0.8
+				release_time = Time.get_ticks_msec()
+				release_id = game._predict_throw(runner, 0.0)
+				check(release_id > 0 and not held.component_art(released_part).visible, "client shows throw before sending it")
+				game._send_action("quick_throw", {"release_id": release_id})
+				game.local_yaw += PI
+			if release_id > 0 and not matched_throw and not game.release_previews.has(release_id):
+				for shot: RumbleProjectile in game.projectiles.values():
+					if shot.owner_id == id and shot.kind == "chair" and shot.component_id == released_part:
+						matched_throw = true
+						print("Predicted throw matched authoritative component in %d ms" % (Time.get_ticks_msec() - release_time))
+						break
 			var pelvis: Array = runner._rig.targets[0]
 			var height: float = pelvis[0].origin.y
 			if is_instance_valid(held) and held.local_grip and height > 50.0:
@@ -500,6 +518,7 @@ func client() -> void:
 	check(game.last_snapshot > initial_frame + 10, "snapshots continue during ten-second observation")
 	check(game.local_pose_frame > initial_frame, "local pose datagrams advance independently of complete world snapshots")
 	if id == humans().back():
+		check(matched_throw, "authoritative projectile replaces the local release preview")
 		check(grip_samples >= 5, "observed the local grip tracking the camera on the runway (%d samples)" % grip_samples)
 	check(saw_ko and saw_revive, "client lifecycle KO=%s revive=%s" % [saw_ko, saw_revive])
 	check(saw_motion and saw_tilt, "selected chair snapshot motion=%s tilt=%s" % [saw_motion, saw_tilt])

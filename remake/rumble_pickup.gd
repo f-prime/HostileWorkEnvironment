@@ -650,6 +650,15 @@ func _physics_process(delta: float) -> void:
 		body.sleeping = state.get("sleep", false)
 
 
+func component_art(id: String) -> Node3D:
+	var parent: Node3D = _bodies.get(id, _model)
+	return parent.get_node_or_null(NodePath(id))
+
+
+func throws_whole(part: String) -> bool:
+	return (kind == "bookcase" and part == "frame") or kind in Catalog.MOUNTED or kind == "locker"
+
+
 func component_world_transform(id: String) -> Transform3D:
 	# Assembly-local geometry (make_component_model(..., false)) uses this pose.
 	var body: RigidBody3D = _bodies.get(id, self)

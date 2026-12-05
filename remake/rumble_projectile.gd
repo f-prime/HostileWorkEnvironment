@@ -34,6 +34,7 @@ var simulation_enabled: bool = true:
 		simulation_enabled = value
 		freeze = not value
 		gravity_scale = 1.0 if value else 0.0
+		max_contacts_reported = 32 if value and armed else 0
 var armed: bool = true:
 	set(value):
 		armed = value
@@ -44,6 +45,9 @@ var armed: bool = true:
 		if collision_layer != layer:
 			collision_layer = layer
 			collision_mask = 1 | 4 | FLIGHT_LAYER | DEBRIS_LAYER | SHIELD_LAYER | (2 | 16 | 32 if value else 0)
+		var reports := 32 if value and simulation_enabled else 0
+		if max_contacts_reported != reports:
+			max_contacts_reported = reports
 var impact_velocity: Vector3 = Vector3.ZERO
 
 var _model: Node3D
@@ -75,8 +79,8 @@ func _ready() -> void:
 	radius = bounds.size.length() * 0.5
 	_special = descriptor["special"]
 	continuous_cd = true
-	contact_monitor = true
-	max_contacts_reported = 32
+	# Impacts read direct-state contacts; no gameplay code uses body_entered.
+	max_contacts_reported = 32 if simulation_enabled and armed else 0
 	physics_material_override = PhysicsMaterial.new()
 	physics_material_override.bounce = 0.25
 	physics_material_override.friction = 0.65
@@ -217,7 +221,7 @@ func simulate(delta: float) -> void:
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
-	if not simulation_enabled:
+	if not simulation_enabled or not armed:
 		return
 	if state.sleeping:
 		armed = false

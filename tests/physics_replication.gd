@@ -95,6 +95,10 @@ func run() -> void:
 	check(client._view_position.x < wall.position.x - box.size.x / 2.0 - 0.33 and client.camera.global_position.x + client._eye_shape.radius < wall.position.x - 0.099, "wall blocks both camera prediction and the penetrating head")
 	check(client.camera.global_position.z > origin.z + 0.2, "predicted glancing movement continues along the wall")
 	wall.free()
+	client.apply_physics(rig, true, 0.95, {"grounded":true, "staggered":false, "input_tick":56})
+	var takeoff_y := client._view_position.y
+	client.simulate(tick_delta, {"jump":true, "input_tick":57})
+	check(client._view_position.y > takeoff_y + 0.09, "jump rises before a server acknowledgement")
 	client.simulate(0.1, {"move": Vector2.ONE, "jump": true, "yaw": 1.2, "pitch": 0.4})
 	check_rig(client.capture_physics(), rig)
 	check(is_equal_approx(client.aim_yaw, 1.2) and is_equal_approx(client.aim_pitch, 0.4), "local aim responds without predicted movement")

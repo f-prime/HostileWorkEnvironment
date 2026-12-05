@@ -18,7 +18,8 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 34
+const PROTOCOL := 35
+const RIFLE_RECOVERY := 0.16
 const SalvageCrane = preload("res://remake/salvage_crane.gd")
 var crane: SalvageCrane
 const DESK_GRENADE_SECONDS := DeskSupplies.RESET_SECONDS
@@ -168,6 +169,9 @@ var local_charge := -1.0
 var local_radar_pings: Array[Vector3] = []
 var local_radar_until := 0.0
 var local_throw_ready := 0.0
+var last_jump_tick := -100
+var local_release_serial := 0
+var release_previews: Dictionary = {}
 var minimap_clock := 0.0
 var hovered: RumblePickup
 var hovered_book := ""
@@ -488,6 +492,9 @@ func leave_session(message: String = "") -> void:
 	local_radar_pings.clear()
 	local_radar_until = 0.0
 	local_throw_ready = 0.0
+	last_jump_tick = -100
+	for id: int in release_previews.keys():
+		_finish_preview(id)
 	buffered_taps.clear()
 	for actor: RumbleActor in actors.values():
 		actor.free()
@@ -863,6 +870,9 @@ func _reset_round_world() -> void:
 	arena.set_felled_mask(0)
 	segway.park(actors, true)
 	local_throw_ready = 0.0
+	last_jump_tick = -100
+	for id: int in release_previews.keys():
+		_finish_preview(id)
 	buffered_taps.clear()
 	for id: int in actors:
 		_end_grapple(id)
@@ -953,6 +963,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		local_yaw -= event.relative.x * menu.mouse_sensitivity
 		local_pitch = clampf(local_pitch - event.relative.y * menu.mouse_sensitivity, -1.45, 1.45)
+		var viewer: RumbleActor = actors.get(multiplayer.get_unique_id())
+		if viewer and not viewer.piloting and not viewer.at_workstation:
+			viewer.aim_yaw = local_yaw
+			viewer.aim_pitch = local_pitch
 		var plane: PaperPlane = planes.get(multiplayer.get_unique_id())
 		if plane:
 			plane.set_pilot_aim(local_yaw, local_pitch)
@@ -995,9 +1009,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif actor and actor.weapon_kind in POWER_TOOLS:
 			_send_action("power_tool")
 		elif actor and not actor.weapon_kind.is_empty() and phase != "setup" and actor.health > 0.0:
+			if _now() < local_throw_ready or actor.remaining_parts.is_empty() or actor.grapple_holder or actor.grapple_target:
+				return
 			local_throw_ready = _now() + float(Catalog.component(actor.weapon_kind, actor.remaining_parts[0]).recovery)
-			_predict_throw(actor)
-			_send_action("quick_throw")
+			var release_id := 0 if multiplayer.is_server() else _predict_throw(actor, 0.0)
+			_send_action("quick_throw", {"release_id": release_id})
 		else:
 			_send_action("bare_attack" if actor and actor.weapon_kind.is_empty() else "shove")
 	if event.is_action_pressed("charged_throw") and local_charge < 0.0:
@@ -1012,25 +1028,92 @@ func _unhandled_input(event: InputEvent) -> void:
 		audio.play_part(actor.camera.global_position, Catalog.component(actor.weapon_kind, actor.remaining_parts[0]), false, true)
 		_send_action("charge")
 	if event.is_action_released("charged_throw") and local_charge >= 0.0:
+		var release_id := 0
 		if actor and not actor.remaining_parts.is_empty() and not is_shielding(actor):
 			actor.set_meta("charging", false)
 			var spec := Catalog.component(actor.weapon_kind, actor.remaining_parts[0])
-			local_throw_ready = maxf(local_throw_ready, _now()) + float(spec.recovery)
-			_predict_throw(actor)
+			if _now() >= local_throw_ready:
+				if not multiplayer.is_server():
+					release_id = _predict_throw(actor, _charge_fraction(local_charge))
+				local_throw_ready = _now() + float(spec.recovery)
 		local_charge = -1.0
-		_send_action("fire")
+		_send_action("fire", {"release_id": release_id})
 	if event.is_action_pressed("shove"):
 		local_charge = -1.0
 		audio.stop_charge()
+		if actor and actor._rifle_active and not multiplayer.is_server() and phase in ["running", "overtime"] \
+				and not planes.has(actor.actor_id) and actor.health > 0.0 and not actor.piloting \
+				and not actor.riding and not actor.grapple_holder and not actor.grapple_target:
+			if _now() < local_throw_ready:
+				return
+			local_throw_ready = _now() + RIFLE_RECOVERY
+			actor.kick_launcher_view()
+			var aim := Basis(Vector3.UP, local_yaw) * Basis(Vector3.RIGHT, local_pitch)
+			effects.burst(actor.camera.global_position + aim * Vector3(0.16, -0.16, -0.82), Color("fff1c2"), 0.18)
 		_send_action("killstreak")
 	if event.is_action_pressed("place_shield") and actor and is_shielding(actor):
 		_send_action("place_shield")
 
 
-func _predict_throw(actor: RumbleActor) -> void:
-	if not multiplayer.is_server():
-		actor.animate_action("fire")
-		audio.play_part(actor.camera.global_position, Catalog.component(actor.weapon_kind, actor.remaining_parts[0]), true, true)
+func _predict_throw(actor: RumbleActor, charge: float) -> int:
+	var prop: RumblePickup = pickups.get(held_bodies.get(actor.actor_id, -1))
+	if not prop or prop.remaining_parts.is_empty():
+		return 0
+	var part := prop.remaining_parts[0]
+	var spec := Catalog.component(prop.kind, part)
+	var art := prop.component_art(part)
+	if not art or not art.visible:
+		return 0
+	local_release_serial += 1
+	actor.animate_action("fire")
+	audio.play_part(actor.camera.global_position, spec, true, true)
+	if part == "memo":
+		actor.kick_launcher_view()
+	var whole := prop.throws_whole(part)
+	var ghost := Node3D.new()
+	add_child(ghost)
+	ghost.global_transform = art.global_transform
+	var originals: Array[Node3D] = []
+	for id in (prop.remaining_parts if whole else PackedStringArray([part])):
+		var original := prop.component_art(id)
+		if original:
+			var copy := original.duplicate() as Node3D
+			ghost.add_child(copy)
+			copy.global_transform = original.global_transform
+			originals.append(original)
+			original.hide()
+	var direction := Basis(Vector3.UP, local_yaw) * Basis(Vector3.RIGHT, local_pitch) * Vector3.FORWARD
+	var center: Vector3 = ghost.global_transform * spec.bounds.get_center()
+	var offset := _throw_release_offset(actor, prop, ghost.global_transform, center, whole)
+	ghost.global_position += offset
+	center += offset
+	direction = _throw_direction(actor, prop, center, direction)
+	if part == "memo" or prop.kind == "helicopter_key":
+		charge = 0.0
+	var speed := lerpf(12, 20, charge) if whole else float(spec.speed) * lerpf(1.0, 1.45, charge)
+	var motion := direction * speed * 0.18
+	var query := PhysicsRayQueryParameters3D.create(center, center + motion, 1 | 4, actor.collision_rids() + _pickup_rids(prop))
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var end: Vector3 = hit.get("position", center + motion)
+	var tween := ghost.create_tween()
+	tween.tween_property(ghost, "position", ghost.position + end - center, center.distance_to(end) / speed)
+	tween.tween_interval(0.3)
+	tween.tween_callback(_finish_preview.bind(local_release_serial))
+	release_previews[local_release_serial] = [ghost, originals]
+	return local_release_serial
+
+
+func _finish_preview(id: int) -> void:
+	if not release_previews.has(id):
+		return
+	var preview: Array = release_previews[id]
+	release_previews.erase(id)
+	for original in preview[1]:
+		if is_instance_valid(original):
+			original.show()
+	if is_instance_valid(preview[0]):
+		preview[0].hide()
+		preview[0].queue_free()
 
 
 func _send_action(action: String, payload: Dictionary = {}) -> void:
@@ -1049,7 +1132,17 @@ func _send_action(action: String, payload: Dictionary = {}) -> void:
 @rpc("any_peer", "call_remote", "reliable", 1)
 func action_request(action: String, payload: Dictionary) -> void:
 	if multiplayer.is_server():
-		perform_action(multiplayer.get_remote_sender_id(), action, payload)
+		var id := multiplayer.get_remote_sender_id()
+		perform_action(id, action, payload)
+		var release_id := int(payload.get("release_id", 0))
+		var actor: RumbleActor = actors.get(id)
+		if action in ["quick_throw", "fire"] and release_id > 0 and actor and actor.get_meta("last_release", 0) != release_id:
+			release_unconfirmed.rpc_id(id, release_id)
+
+
+@rpc("authority", "call_remote", "reliable", 1)
+func release_unconfirmed(release_id: int) -> void:
+	_finish_preview(release_id)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 2)
@@ -1077,6 +1170,9 @@ func input_command(command: Dictionary) -> void:
 	commands[id] = {"move": move.limit_length(), "yaw": fposmod(yaw, TAU), "pitch": clampf(pitch, -1.45, 1.45), "sprint": bool(command.get("sprint", false)), "jump": bool(command.get("jump", false)), "slide": bool(command.get("slide", false)), "plane_move": plane_move.limit_length(), "plane_yaw": fposmod(plane_yaw, TAU), "plane_pitch": clampf(plane_pitch, -1.1, 1.1), "power_tool": bool(command.get("power_tool", false))}
 	var tick: Variant = command.get("input_tick", 0)
 	commands[id]["input_tick"] = maxi(tick, 0) if tick is int else 0
+	var edge: Variant = command.get("jump_tick", -1)
+	if edge is int and edge > 0 and edge <= commands[id].input_tick and commands[id].input_tick - edge <= 6:
+		commands[id]["jump_tick"] = edge
 	command_times[id] = _now()
 
 
@@ -1107,6 +1203,11 @@ func _physics_process(delta: float) -> void:
 				local_yaw -= look.x * delta * 2.8
 				local_pitch = clampf(local_pitch - look.y * delta * 2.3, -1.45, 1.45)
 		input.merge({"move": Input.get_vector("move_left", "move_right", "move_forward", "move_back"), "yaw": local_yaw, "pitch": local_pitch, "sprint": sprint_latched if menu.toggle_sprint and not flying else Input.is_action_pressed("sprint"), "jump": Input.is_action_pressed("jump"), "slide": Input.is_action_pressed("slide")}, true)
+		if Input.is_action_just_pressed("jump") and not flying and not planes.has(local_id):
+			input.jump = true
+			last_jump_tick = input_tick + 1
+		if not multiplayer.is_server() and input_tick + 1 - last_jump_tick <= 6:
+			input.jump_tick = last_jump_tick
 		var local_plane: PaperPlane = planes.get(local_id)
 		if local_plane:
 			input.merge({"move": Vector2.ZERO, "jump": false, "slide": false, "sprint": false, "plane_move": Input.get_vector("move_left", "move_right", "move_forward", "move_back"), "plane_yaw": local_yaw, "plane_pitch": local_pitch}, true)
@@ -1124,10 +1225,14 @@ func _physics_process(delta: float) -> void:
 					desk_kits[id].step(delta, actor, actors)
 				continue
 			if buffered_taps.has(id) and _now() >= float(attack_ready.get(id, 0.0)):
-				buffered_taps[id] -= 1
-				if buffered_taps[id] == 0:
+				var queued: Dictionary = buffered_taps[id].pop_front()
+				if buffered_taps[id].is_empty():
 					buffered_taps.erase(id)
-				perform_action(id, "quick_throw")
+				var yaw := actor.aim_yaw
+				var pitch := actor.aim_pitch
+				perform_action(id, "quick_throw", queued)
+				actor.aim_yaw = yaw
+				actor.aim_pitch = pitch
 			if actor.health <= 0.0 and _now() >= actor.dead_until:
 				_release_hold(id)
 				# Respawning clears your placed shields and CRT bots, like going back to HR.
@@ -1442,7 +1547,7 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			actor.set_rifle_active(ammo > 1)
 			killstreaks[id] = rifle_streak
 			charge_starts.erase(id)
-			attack_ready[id] = now + 0.16
+			attack_ready[id] = now + RIFLE_RECOVERY
 			actor.protected_until = 0.0
 			var direction := actor.get_aim_direction()
 			var origin := actor.camera.global_position
@@ -1540,8 +1645,13 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			if not quick:
 				charge_starts.erase(id)
 				if now < float(attack_ready.get(id, 0.0)):
-					buffered_taps[id] = mini(actor.remaining_parts.size(), int(buffered_taps.get(id, 0)) + 1)
+					var queue: Array = buffered_taps.get(id, [])
+					if queue.size() < actor.remaining_parts.size():
+						queue.append({"yaw": actor.aim_yaw, "pitch": actor.aim_pitch})
+						buffered_taps[id] = queue
 					return
+			elif now < float(attack_ready.get(id, 0.0)):
+				return
 			if is_shielding(actor):
 				# Riot Shield: the table or desk is never thrown.
 				return
@@ -1551,21 +1661,18 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			if not prop or prop.holder_id != id or prop.remaining_parts.is_empty():
 				return
 			var component_id := prop.remaining_parts[0]
+			var release_id := int(payload.get("release_id", 0))
+			if release_id > 0:
+				actor.set_meta("last_release", release_id)
 			var spec := Catalog.component(actor.weapon_kind, component_id)
 			var charge := 0.0 if prop.kind == "helicopter_key" or component_id == "memo" else clampf(elapsed / Catalog.FULL_CHARGE_SECONDS, 0.0, 1.0)
 			var direction := actor.get_aim_direction()
 			var source := prop.component_world_transform(component_id)
 			var release := Transform3D(source.basis, source * spec.bounds.get_center())
-			var whole := (prop.kind == "bookcase" and component_id == "frame") or prop.kind in Catalog.MOUNTED or prop.kind == "locker"
+			var whole := prop.throws_whole(component_id)
 			var offset := _throw_release_offset(actor, prop, source, release.origin, whole)
 			release.origin += offset
-			var aim_origin := actor.camera.global_position
-			var aim_query := PhysicsRayQueryParameters3D.create(aim_origin, aim_origin + direction * 75.0, 1 | 2 | 4 | RoofAccess.HELICOPTER_LAYER)
-			aim_query.exclude = actor.collision_rids() + _pickup_rids(prop)
-			var aim_hit := get_world_3d().direct_space_state.intersect_ray(aim_query)
-			var target: Vector3 = aim_hit.get("position", aim_origin + direction * 75.0)
-			if (target - release.origin).dot(direction) > 0.0:
-				direction = (target - release.origin).normalized()
+			direction = _throw_direction(actor, prop, release.origin, direction)
 			var inherited := prop.component_velocity(component_id)
 			if whole:
 				# Launch the same rigid body so every remaining book travels with it.
@@ -1576,7 +1683,7 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				prop.blow_loose(id, direction, lerpf(12, 20, charge), prop.kind)
 				attack_ready[id] = now + float(spec.recovery)
 				actor.protected_until = 0.0
-				_broadcast("combat_event", ["fire", id, 0, release.origin, prop.kind, component_id])
+				_broadcast("combat_event", ["fire", id, 0, release.origin, prop.kind, component_id, "hard", 0.55, release_id])
 				return
 			if component_id == "memo":
 				release.basis = Basis.looking_at(direction, Vector3.RIGHT if absf(direction.y) > 0.99 else Vector3.UP)
@@ -1600,7 +1707,7 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				actor.apply_impulse(-direction * shot.mass * lerpf(0.6, 1.8, charge))
 			attack_ready[id] = now + float(spec.recovery)
 			actor.protected_until = 0.0
-			_broadcast("combat_event", ["fire", id, 0, release.origin, actor.weapon_kind, component_id])
+			_broadcast("combat_event", ["fire", id, 0, release.origin, actor.weapon_kind, component_id, "hard", 0.55, release_id])
 			if remaining_parts.is_empty():
 				_release_hold(id)
 				prop.set_available(false)
@@ -1853,10 +1960,18 @@ func _aim_query(actor: RumbleActor, distance: float) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(query)
 
 
+func _throw_direction(actor: RumbleActor, prop: RumblePickup, center: Vector3, direction: Vector3) -> Vector3:
+	var eye := actor.interaction_eye()
+	var query := PhysicsRayQueryParameters3D.create(eye, eye + direction * 75.0, 1 | 2 | 4 | RoofAccess.HELICOPTER_LAYER, actor.collision_rids() + _pickup_rids(prop))
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var offset: Vector3 = hit.get("position", eye + direction * 75.0) - center
+	return offset.normalized() if offset.dot(direction) > 0.0 else direction
+
+
 ## Detach at the physical component unless the grip has clipped or lagged
 ## behind. In tight quarters release near the holder and let physics hit the wall.
 func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, source: Transform3D, center: Vector3, whole: bool) -> Vector3:
-	var eye := actor.camera.global_position
+	var eye := actor.interaction_eye()
 	var aim := actor.get_aim_direction()
 	var parts := prop.remaining_parts if whole else prop.remaining_parts.slice(0, 1)
 	var shapes := Catalog.physics_shapes(prop.kind, parts)
@@ -3041,9 +3156,9 @@ func _line_clear(from: Vector3, to: Vector3) -> bool:
 
 
 @rpc("authority", "call_remote", "reliable")
-func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: String, component_id: String = "", surface: String = "hard", strength: float = 0.55) -> void:
+func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: String, component_id: String = "", surface: String = "hard", strength: float = 0.55, release_id := 0) -> void:
 	var actor: RumbleActor = actors.get(who)
-	var predicted := actor and actor.is_local and not multiplayer.is_server() and kind in ["charge", "fire"]
+	var predicted := actor and actor.is_local and not multiplayer.is_server() and (kind == "charge" or (kind == "fire" and release_id > 0))
 	if actor and not predicted and kind in ["charge", "fire", "shove", "punch"]:
 		actor.animate_action(kind)
 	if dedicated:
@@ -3106,7 +3221,7 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 			if not actor or not actor.is_local:
 				audio.play_part(at, Catalog.component(weapon, component_id), false, false)
 		"fire":
-			if actor and actor.is_local and component_id == "memo" and who != roof.pilot:
+			if actor and actor.is_local and not predicted and component_id == "memo" and who != roof.pilot:
 				actor.kick_launcher_view()
 			if not predicted:
 				audio.play_part(at, Catalog.component(weapon, component_id), true, actor != null and actor.is_local)
@@ -3478,6 +3593,7 @@ func _snapshot(incremental: bool = false) -> Dictionary:
 		people.back()["roof_warp"] = int(actor.get_meta("roof_warp", 0))
 		people.back()["poisoned"] = actor.poisoned
 		if not actor.is_bot:
+			people.back()["last_release"] = actor.get_meta("last_release", 0)
 			people.back()["personnel"] = actor.personnel
 		if phase == "setup":
 			people.back()["desk_slot"] = desk_slots.get(actor.actor_id, -1)
@@ -3486,7 +3602,8 @@ func _snapshot(incremental: bool = false) -> Dictionary:
 		people.back()["grip"] = actor.grapple_target
 		people.back()["grabbed"] = actor.grapple_holder
 		if not actor.is_bot:
-			people.back()["movement"] = {"input_tick": actor.last_input_tick, "grounded": actor.is_on_floor(), "staggered": actor._rig.stagger > 0.0}
+			people.back()["movement"] = {"input_tick": actor.last_input_tick, "grounded": actor.is_on_floor(), "staggered": actor._rig.stagger > 0.0,
+				"jumping": actor._rig.in_jump, "jump_buffer": actor._rig.jump_buffer, "coyote": actor._rig.coyote}
 	for owner_id: int in planes:
 		var plane: PaperPlane = planes[owner_id]
 		flying_planes.append({"owner": owner_id, "transform": plane.global_transform, "yaw": plane.aim_yaw, "pitch": plane.aim_pitch, "remaining": plane.remaining})
@@ -3788,6 +3905,10 @@ func _apply_snapshot(state: Dictionary, force_snap: bool = false) -> void:
 		killstreaks[id] = replicated_streak
 		actor.set_rifle_active(int(replicated_streak.get("rifle_ammo", 0)) > 0)
 		var held := int(data.held)
+		if actor.is_local:
+			for pending: int in release_previews.keys():
+				if pending <= int(data.get("last_release", 0)) or new_round or revived or force_snap or actor.health <= 0:
+					_finish_preview(pending)
 		actor.set_meta("physical_hold", held >= 0)
 		if held >= 0:
 			held_bodies[id] = held

@@ -89,6 +89,13 @@ func _run() -> void:
 		await wait_real(0.1)
 	check(game.held_bodies.has(1) and actor.weapon_kind == "chair", "clear-space starter becomes a physical chair within 4s")
 	var starter = game.pickups.get(game.held_bodies.get(1, -1))
+	if is_instance_valid(starter):
+		var part: String = starter.remaining_parts[0]
+		var preview: int = game._predict_throw(actor, 0.0)
+		check(preview > 0 and not starter.component_art(part).visible, "predicted release hides just the thrown piece")
+		check(starter.component_art(starter.remaining_parts[1]).visible and game.projectiles.is_empty(), "preview leaves other pieces visible and creates no physical projectile")
+		game._finish_preview(preview)
+		check(starter.component_art(part).visible and game.release_previews.is_empty(), "unconfirmed release restores carried art")
 	game._release_hold(1)
 	actor.set_weapon("")
 	if is_instance_valid(starter):
@@ -101,7 +108,62 @@ func _run() -> void:
 	await held_shield(actor)
 	await debris_and_damage(actor, victim)
 	await knockout(actor, victim)
+	if "--controls-bench" in OS.get_cmdline_user_args():
+		await controls_benchmark(victim)
 	await finish()
+
+
+func controls_benchmark(runner: RumbleActor) -> void:
+	while game.actors.size() < 8:
+		var id: int = -100 - game.actors.size()
+		game._spawn_actor(id, "Runner %d" % id, true)
+	game._release_hold(runner.actor_id)
+	runner.reset_at(Vector3(-12, 50.04, -12))
+	for n in 12:
+		game.projectile_serial += 1
+		var at := Vector3(-13 + n % 3, 50.2, -13 - floori(n / 3.0))
+		var debris: RumbleProjectile = game._spawn_shot(game.projectile_serial, 0, "desk", "drawer_0", 0.0, Transform3D(Basis.IDENTITY, at), Vector3.ZERO)
+		debris.armed = false
+	var desk: RumblePickup = game._new_pickup("desk", Catalog.component_ids("desk"), Transform3D(Basis.IDENTITY, Vector3(-12, 50, -20)))
+	var frames_ms: Array[float] = []
+	var physics_ms: Array[float] = []
+	var last_frame := [Time.get_ticks_usec()]
+	var sample_frame := func() -> void:
+		var now := Time.get_ticks_usec()
+		frames_ms.append((now - int(last_frame[0])) * 0.001)
+		last_frame[0] = now
+	process_frame.connect(sample_frame)
+	var release := Vector3.ZERO
+	var stop_distance := 0.0
+	var takeoff_y := 0.0
+	var height := 0.0
+	for tick in 240:
+		var move := Vector2.UP if tick < 60 else Vector2.ZERO
+		if tick == 60:
+			release = runner.position
+		if tick == 80:
+			stop_distance = runner.position.distance_to(release)
+			takeoff_y = runner.position.y
+		if tick >= 80 and tick < 110:
+			move = Vector2.RIGHT
+			height = maxf(height, runner.position.y - takeoff_y)
+		game.commands[runner.actor_id] = {"move":move, "sprint":true, "jump":tick == 80}
+		if tick == 125:
+			for side in [-1.0, 1.0]:
+				box(runner.position + Vector3(side * 1.1, 1.2, -3.0), Vector3(0.22, 2.4, 0.25))
+			desk.reset_home(Transform3D(Basis.IDENTITY, runner.position + Vector3.FORWARD * 1.5), desk.remaining_parts)
+			game.perform_action(runner.actor_id, "pickup", {"id":desk.pickup_id})
+		if tick == 145:
+			game.perform_action(runner.actor_id, "quick_throw", {"yaw":0.3, "pitch":0.1})
+			check(desk.remaining_parts.size() < Catalog.component_ids("desk").size(), "benchmark launches a desk component")
+		await physics_frame
+		physics_ms.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
+	process_frame.disconnect(sample_frame)
+	frames_ms.sort()
+	physics_ms.sort()
+	print("CONTROLS BENCH actors=8 stop=%.3fm jump=%.3fm frame_p95/p99=%.2f/%.2fms physics_p95/p99=%.2f/%.2fms" % [
+		stop_distance, height, frames_ms[floori(frames_ms.size() * 0.95)], frames_ms[floori(frames_ms.size() * 0.99)],
+		physics_ms[floori(physics_ms.size() * 0.95)], physics_ms[floori(physics_ms.size() * 0.99)]])
 
 
 func remote_pickup(actor: RumbleActor) -> void:
@@ -284,6 +346,7 @@ func obstructed_quick_throws(actor: Node) -> void:
 				Transform3D(Basis.IDENTITY, Vector3(30, 52, 20)), Vector3.ZERO)
 			debris.armed = false
 		var serial: int = game.projectile_serial + 1
+		game.attack_ready.erase(1)
 		game.perform_action(1, "quick_throw")
 		if check(game.projectiles.has(serial), "blocked quick throw succeeds with a full projectile pool"):
 			var shot = game.projectiles[serial]
@@ -317,10 +380,19 @@ func desk_followup(actor: Node) -> void:
 		check(game.projectiles[serial].charged == 1.0, "half-second hold fully charges drawer")
 		game.attack_ready[1] = game._now() + 0.35
 		game.perform_action(1, "charge")
-		game.perform_action(1, "fire")
+		var launch_velocity := [Vector3.ZERO]
+		var observe := func(child: Node) -> void:
+			if child is RumbleProjectile and child.projectile_id == serial + 1:
+				launch_velocity[0] = child.velocity
+		game.child_entered_tree.connect(observe)
+		game.perform_action(1, "fire", {"yaw": -PI / 2, "pitch": 0.0})
+		game.local_yaw = PI / 2
 		game.perform_action(1, "fire")
 		check(prop.remaining_parts == ids.slice(1), "buffer cannot fire before recovery")
 		await wait_real(0.45)
+		game.child_entered_tree.disconnect(observe)
+		game.local_yaw = 0.0
+		check(Vector3(launch_velocity[0]).normalized().dot(Vector3.RIGHT) > 0.85, "buffered drawer follows the release aim after turning away")
 		check(prop.remaining_parts == ids.slice(2), "early tap releases exactly one follow-up drawer")
 		check(game.projectiles.has(serial + 1) and game.projectiles[serial + 1].charged < 0.01, "buffer adds no charge")
 	game._release_hold(1)

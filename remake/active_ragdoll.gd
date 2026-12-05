@@ -4,8 +4,9 @@ extends Node3D
 const PELVIS_HEIGHT := 0.80
 # Ground traction in m/s². Counter-strafing bites harder than a normal start.
 const GROUND_ACCEL := 50.0
-const GROUND_BRAKE := 80.0
+const GROUND_BRAKE := 115.0
 const COUNTER_STRAFE := 105.0
+const AIR_ACCEL := 16.0
 const WALKABLE_NORMAL_Y := 0.62
 const STEP_CLEARANCE := 0.46
 ## Snappy jump: a quick rise and a firmer fall, with stored presses and a short
@@ -238,12 +239,21 @@ func gust_contact(delta: float) -> Dictionary:
 
 
 static func ground_velocity(horizontal: Vector3, wish: Vector3, delta: float) -> Vector3:
-	var traction := GROUND_ACCEL
 	if wish.is_zero_approx():
-		traction = GROUND_BRAKE
-	elif wish.dot(horizontal) < 0.0:
-		traction = COUNTER_STRAFE
-	return horizontal.move_toward(wish, traction * delta)
+		return horizontal.move_toward(Vector3.ZERO, GROUND_BRAKE * delta)
+	var traction := COUNTER_STRAFE if wish.dot(horizontal) < 0.0 else GROUND_ACCEL
+	var friction := maxf(horizontal.length(), 1.0) * 3.0
+	return accelerate(horizontal.move_toward(Vector3.ZERO, friction * delta), wish, traction, delta)
+
+
+static func accelerate(horizontal: Vector3, wish: Vector3, rate: float, delta: float) -> Vector3:
+	var direction := wish.normalized()
+	var available := maxf(0.0, wish.length() - horizontal.dot(direction))
+	return horizontal + direction * minf(rate * delta, available)
+
+
+static func jump_gravity(vertical_speed: float) -> float:
+	return EXTRA_JUMP_GRAVITY if vertical_speed > 0.0 else EXTRA_DESCENT_GRAVITY
 
 
 static func gait_rate(speed: float) -> float:
@@ -334,22 +344,28 @@ func _clears_contacts(motion: Vector3, normals: Array[Vector3]) -> bool:
 	return true
 
 
+func support_floor(origin: Vector3, wish: Vector3, excluded: Array[RID]) -> float:
+	var space := get_world_3d().direct_space_state
+	var ground_y := -INF
+	# Forward support anticipates steps, but cannot teleport over walls or gaps.
+	for probe in (1 if wish.is_zero_approx() else 2):
+		var offset := wish.normalized() * 0.42 * probe
+		var start := origin + offset + Vector3.UP * 0.25
+		var query := PhysicsRayQueryParameters3D.create(start, start + Vector3.DOWN * 1.55, 1 | 4, excluded)
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty() and Vector3(hit.normal).y > WALKABLE_NORMAL_Y:
+			if probe == 1 and float(hit.position.y) > origin.y - PELVIS_HEIGHT + STEP_CLEARANCE + 0.04:
+				continue
+			ground_y = maxf(ground_y, hit.position.y)
+	return ground_y
+
+
 func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, riding: bool = false, aim_pitch := 0.0, can_jump := true) -> void:
 	stagger = maxf(0.0, stagger - delta)
 	jump_lock = maxf(0.0, jump_lock - delta)
 	var pelvis := bodies[0]
-	var space := get_world_3d().direct_space_state
-	var ground_y := -INF
 	var excluded := movement_exclusions()
-	# Forward support anticipates steps, but cannot teleport over walls or gaps.
-	for offset: Vector3 in [Vector3.ZERO, wish.normalized() * 0.42]:
-		var start := pelvis.global_position + offset + Vector3.UP * 0.25
-		var query := PhysicsRayQueryParameters3D.create(start, start + Vector3.DOWN * 1.55, 1 | 4, excluded)
-		var hit := space.intersect_ray(query)
-		if not hit.is_empty() and Vector3(hit.normal).y > WALKABLE_NORMAL_Y:
-			if offset != Vector3.ZERO and float(hit.position.y) > pelvis.global_position.y - PELVIS_HEIGHT + STEP_CLEARANCE + 0.04:
-				continue
-			ground_y = maxf(ground_y, hit.position.y)
+	var ground_y := support_floor(pelvis.global_position, wish, excluded)
 	var deck := preload("res://remake/segway.gd").DECK_HEIGHT if riding else 0.0
 	var support_height := 0.92 if in_jump else 1.12
 	grounded = ground_y != -INF and pelvis.global_position.y - ground_y < support_height + deck and jump_lock <= 0.0
@@ -382,14 +398,14 @@ func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, rid
 	var horizontal := Vector3(pelvis.linear_velocity.x, 0, pelvis.linear_velocity.z)
 	var acceleration := ((wish - horizontal) * (7.0 if grounded else 1.8)).limit_length(32.0) * strength
 	if not riding and stagger <= 0.0:
-		var velocity := ground_velocity(horizontal, wish, delta) if grounded else horizontal + acceleration * delta
+		var velocity := ground_velocity(horizontal, wish, delta) if grounded else accelerate(horizontal, wish, AIR_ACCEL, delta)
 		var motion := slide_motion(pelvis.global_position, velocity * delta, excluded, yaw, aim_pitch)
 		acceleration = (motion / delta - horizontal) / delta
 	var speed := horizontal.length()
 	gait_speed = lerpf(gait_speed, speed, 1.0 - exp(-delta * GAIT_RESPONSE))
 	var lift := support * strength
 	if in_jump:
-		lift -= EXTRA_JUMP_GRAVITY if pelvis.linear_velocity.y > 0.0 else EXTRA_DESCENT_GRAVITY
+		lift -= jump_gravity(pelvis.linear_velocity.y)
 	phase = fposmod(phase + delta * gait_rate(gait_speed), TAU)
 	var stride := clampf(gait_speed / RUN_SPEED, 0.0, 1.0)
 	for i: int in bodies.size():

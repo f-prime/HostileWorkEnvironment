@@ -40,7 +40,12 @@ class ImpairedLink(threading.Thread):
                     self.sock.sendto(data, dest)
                 delay = min(0.05, max(0, queue[0][0] - now)) if queue else 0.05
                 if select.select([self.sock], [], [], delay)[0]:
-                    data, source = self.sock.recvfrom(65535)
+                    try:
+                        data, source = self.sock.recvfrom(65535)
+                    except ConnectionResetError:
+                        # Windows reports ICMP port-unreachable here after the
+                        # old client disconnects. Its successor reuses this proxy.
+                        continue
                     if source != self.server:
                         client = source
                     dest = client if source == self.server else self.server
