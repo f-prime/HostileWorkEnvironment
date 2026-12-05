@@ -37,12 +37,26 @@ void fragment() {
 		float panel_phase = mod(floor(p.x / 2.0) + floor(p.y / 2.0), 2.0) * 0.5;
 		float sweep = fract(panel_phase + p.x*0.48 + p.y*0.23 - clock*6.0);
 		float glint = smoothstep(0.0,0.035,sweep) * (1.0-smoothstep(0.055,0.10,sweep));
-		float base = mix(0.13,0.76,panel_phase*2.0);
-		col = vec3(gentle ? 0.55 : mix(base,1.0-base,glint));
+		float alternating = gentle ? panel_phase*2.0 : mod(panel_phase*2.0 + floor(clock*5.8),2.0);
+		float base = mix(0.18,0.69,alternating);
+		col = vec3(gentle ? base : mix(base,1.0-base,glint));
 	} else if (scene == 3) {
 		float heat = sin(p.x*2.2 + sin(p.y*2.0-clock*3.0)) + sin(p.x*3.9-p.y*1.4+clock);
 		col = mix(vec3(0.13,0.008,0.015),vec3(1.25,0.18,0.006),smoothstep(-1.0,0.8,heat));
 		col += vec3(0.85,0.45,0.04)*smoothstep(0.8,1.8,heat);
+	} else if (scene == 5) {
+		vec2 tile = floor(p*0.75);
+		float check = mod(tile.x+tile.y,2.0);
+		col = mix(vec3(0.68,0.57,0.39),vec3(0.84,0.76,0.58),check);
+		if (abs(face.y)<0.5) {
+			float stripe = mod(floor(p.y*1.5),4.0);
+			if (p.y>1.1 && p.y<3.2) {
+				col = stripe < 1.0 ? vec3(0.12,0.31,0.63) : (stripe < 2.0 ? vec3(0.9,0.64,0.10) : vec3(0.70,0.14,0.16));
+			}
+		} else if (world.y>9.0) {
+			vec2 light = abs(fract(p/vec2(4.0,3.0))-0.5);
+			col = mix(vec3(0.69,0.63,0.49),vec3(1.4,1.34,1.1),step(light.x,0.33)*step(light.y,0.10));
+		}
 	} else if (scene == 4) {
 		// Staggered rows of pixel spectators, with heads bobbing above team shirts.
 		vec2 seat = vec2(p.x / 0.85 + 0.5*floor(p.y),p.y);

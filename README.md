@@ -10,7 +10,7 @@ Aim at a book spine and press **Interact** (E by default) to pull out that book.
 Aim at the shelf frame to carry and throw the case with its remaining books.
 Cubicle panels, stall doors and partitions, counters, framed charts,
 outlets, mirrors, and light fixtures use the same grab and throw controls.
-Clients and dedicated servers must use the same protocol; the current protocol is 41.
+Clients and dedicated servers must use the same protocol; the current protocol is 42.
 
 Both floors use the ground-floor **02 / Accounts** workstation as their visual reference.
 [Tour the cubicles, conference room, café, washroom, lounge, and Design office](docs/office-art/arena-tour.jpg).
@@ -42,7 +42,7 @@ On a phone, turn it sideways for more room. Use the left **Move** stick to walk 
 
 [Doris's Junk Yard](docs/office-art/doris-junkyard.jpg) is available in the map vote. Start a dedicated server there with `godot --headless --path . -- --dedicated-server --junkyard`. When Doris calls for the crane key, head to the dispatch trailer.
 
-Vote for **Focus Group** or start there with `godot --headless --path . -- --dedicated-server --focus-group`. Fight the piranha, disco ball, Grim Reaper, and boxer using office furniture and each scene’s throwable props. Bosses have 300 HP; the finishing hit earns three kills. The disco ball crushes furniture and launches players into walls. Reduced Flashes keeps its panels steadily lit. After each 30-second scenario, keep fighting through the 10-second **Next Idea in:** countdown.
+Vote for **Focus Group** or start there with `godot --headless --path . -- --dedicated-server --focus-group`. Every round shuffles all five scenarios before repeating. Jump between palm islands, dodge the suspended disco ball when it drops, raid the Reaper’s bone pit, or climb the ring stairs and throw an audience chair at the boxer. In the ’90s Play Place, jump on the inflatable, climb the block castle and ride its slide into a pit of throwable balls. Watch for the oversized crawling baby. Each boss has 300 HP and is worth three kills. Reduced Flashes keeps the disco panels steady. Between scenarios, combat continues through the 10-second **Next Idea in:** countdown.
 
 Select **Join game** on the [title screen](docs/office-art/title-screen.jpg) to connect to the public server. To join a different dedicated server, use `--join` as shown below.
 

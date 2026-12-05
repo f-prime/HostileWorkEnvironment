@@ -7,6 +7,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ActiveRagdoll = preload("res://remake/active_ragdoll.gd")
 const WALK_SPEED := 4.8
 var swimming := false
+var play_surface := ""
 const RUN_SPEED := ActiveRagdoll.RUN_SPEED
 const SLIDE_SPEED := RUN_SPEED * 1.05
 const SLIDE_DISTANCE := 4.0
@@ -347,6 +348,8 @@ func _wish_velocity(input: Dictionary) -> Vector3:
 		return wish * 1.45
 	if riding:
 		return wish * 12.0
+	if play_surface == "slide":
+		return Vector3(wish.x*2,0,7+wish.z)
 	if _rig.knee_slide:
 		return slide_direction * SLIDE_SPEED
 	if _rig.low:
@@ -356,6 +359,8 @@ func _wish_velocity(input: Dictionary) -> Vector3:
 
 
 func _jump_speed() -> float:
+	if play_surface == "bounce":
+		return ActiveRagdoll.JUMP_SPEED*1.75
 	return ActiveRagdoll.SWIM_JUMP_SPEED if swimming else ActiveRagdoll.JUMP_SPEED
 
 
@@ -598,6 +603,7 @@ func leave_workstation(chair: Vector3) -> void:
 
 func reset_at(pos: Vector3) -> void:
 	swimming = false
+	play_surface = ""
 	health = 100.0
 	poison_doses.clear()
 	poisoned = false

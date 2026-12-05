@@ -1,10 +1,11 @@
 extends Node3D
 
 const Art = preload("res://remake/focus_art.gd")
-enum { TANK = 0, STROBE = 2, HELL, BOXING }
-const SCENES := [TANK, STROBE, HELL, BOXING]
-const TITLES := {TANK:"PIRANHA", STROBE:"MIRROR BALL", HELL:"GRIM REAPER", BOXING:"BOXER"}
-const PROPS := {TANK:["dive_mask","swim_fin"], STROBE:["record","tambourine"], HELL:["skull","bone"], BOXING:["boxing_glove","boxing_shoe"]}
+const Sets = preload("res://remake/focus_sets.gd")
+enum { TANK = 0, STROBE = 2, HELL, BOXING, PLAY }
+const SCENES := [TANK, STROBE, HELL, BOXING, PLAY]
+const TITLES := {TANK:"PIRANHA", STROBE:"MIRROR BALL", HELL:"GRIM REAPER", BOXING:"BOXER", PLAY:"PLAY PLACE / BIG BABY"}
+const PROPS := {TANK:["dive_mask","swim_fin"], STROBE:["record","tambourine"], HELL:["skull","bone"], BOXING:["boxing_glove","boxing_shoe"], PLAY:["pit_ball_red","pit_ball_blue","pit_ball_yellow","pit_ball_green"]}
 const MAX_HP := 300.0
 const BALL_RADIUS := 2.1
 var hp := MAX_HP
@@ -23,6 +24,7 @@ var pending_desks: Array[int] = []
 var desk_retry := 0.0
 var elapsed := 0.0
 var deck: Array = []
+var rotation_complete := false
 var subject := Vector3.ZERO
 var heading := 0.0
 var gentle := false
@@ -34,8 +36,13 @@ var lids: Array[MeshInstance3D] = []
 var subjects := {}
 var water: MeshInstance3D
 var ring: Node3D
-var boxer_shapes: Array[ConvexPolygonShape3D] = []
+var stage_supplies := {}
+var islands := {}
+var play_place: Node3D
+var cable: Node3D
+var touch_shapes: Array[ConvexPolygonShape3D] = []
 var canvas := Art.material(Color("6d93ba"))
+var sand := Art.material(Color("ebc57b"))
 var last_surface := -99
 
 
@@ -86,6 +93,20 @@ func build(arena) -> void:
 		arena._desk(Vector3(0,0.02,9.7).rotated(Vector3.UP,yaw),yaw,true)
 		arena.spawn_points.append(Vector3(0,0.05,13).rotated(Vector3.UP,yaw))
 		extra_supplies.append(arena._pickup(["bin","cabinet","plant","extinguisher"][seat%4],Vector3(0,0.02,14.6).rotated(Vector3.UP,yaw+0.18)))
+	for side in 4:
+		var yaw := side*PI/2
+		for row in 2:
+			for offset: float in [-6,-4,-2,2,4,6]:
+				var pos := Vector3(offset,0.04,11.8+1.65*row).rotated(Vector3.UP,yaw)
+				stage_supplies[arena._pickup("chair",pos,yaw,-1,false)] = BOXING
+	for row in 8:
+		for col in 8:
+			var pos := Vector3(3.67+col*0.55,0.06,2.66+row*0.55)
+			var kind: String = PROPS[PLAY][(row*3+col+floori(row/2.0))%4]
+			stage_supplies[arena._pickup(kind,pos,0,-1,false)] = PLAY
+	for i in 20:
+		var pos := Vector3(-3.1+(i%5)*1.54,0.05,-3.0+floori(i/5.0)*1.9)
+		stage_supplies[arena._pickup(PROPS[HELL][i%2],pos,i*2.4,-1,false)] = HELL
 	refresh()
 
 
@@ -95,7 +116,10 @@ func load_scene_props() -> void:
 		scenery = null
 	subjects.clear()
 	boss_body = null
-	boxer_shapes.clear()
+	touch_shapes.clear()
+	islands.clear()
+	play_place = null
+	cable = null
 	water = null
 	ring = null
 	loaded_scene = mode
@@ -108,6 +132,13 @@ func load_scene_props() -> void:
 	scenery.add_child(model)
 	if mode == TANK:
 		water = Art.box(scenery,Vector3.DOWN*0.32,Vector3(32,0.05,32),Art.material(Color("2086ae")))
+		islands = Sets.islands(scenery)
+	elif mode == HELL:
+		Sets.hell_ramps(scenery)
+	elif mode == PLAY:
+		play_place = Sets.play_place(scenery)
+	elif mode == STROBE:
+		cable = Art.box(scenery,Vector3.UP*10.1,Vector3(0.075,1.8,0.075),Art.material(Color("535167")))
 	boss_body = StaticBody3D.new()
 	boss_body.collision_layer = RumbleProjectile.BOSS_LAYER
 	boss_body.collision_mask = 0
@@ -126,12 +157,14 @@ func load_scene_props() -> void:
 		collision.rotation = part.rotation
 		collision.shape = shape
 		boss_body.add_child(collision)
-		if mode == BOXING:
-			boxer_shapes.append(shape)
+		if mode in [BOXING,PLAY]:
+			touch_shapes.append(shape)
 	if mode != BOXING:
 		return
 	ring = Node3D.new()
 	scenery.add_child(ring)
+	Sets.block(ring,Vector3.DOWN*(Sets.RING_HEIGHT+0.03)*0.5,Vector3(7.98,Sets.RING_HEIGHT-0.03,7.98),Color("263e69"))
+	Sets.ring_stairs(ring)
 	for x: int in [-1,1]:
 		for z: int in [-1,1]:
 			Art.box(ring,Vector3(3.86*x,0.86,3.86*z),Vector3(0.24,1.72,0.24),Art.material(Color("22346b")))
@@ -140,7 +173,7 @@ func load_scene_props() -> void:
 		ring.add_child(ropes)
 		ropes.rotation.y = side*PI/2
 		for tier in 3:
-			Art.box(ropes,Vector3(0,0.56+tier*0.44,3.86),Vector3(7.7,0.06,0.06),Art.material([Color.CRIMSON,Color.WHITE,Color.NAVY_BLUE][tier]))
+			Art.box(ropes,Vector3(-0.86,0.56+tier*0.44,3.86),Vector3(5.9,0.06,0.06),Art.material([Color.CRIMSON,Color.WHITE,Color.NAVY_BLUE][tier]))
 
 
 static func center(i: int) -> Vector3:
@@ -162,7 +195,11 @@ func tile_height(i: int) -> float:
 			var start := 7.0 + posmod(i*3,18)
 			return -depth * smoothstep(start,start+1.6,elapsed)
 	if mode == BOXING and i in [27,28,35,36]:
-		return 0.76*smoothstep(0,2.8,elapsed)*(1.0-smoothstep(PERIOD-1.5,PERIOD,elapsed))
+		return Sets.RING_HEIGHT*smoothstep(0,2.8,elapsed)*(1.0-smoothstep(PERIOD-1.5,PERIOD,elapsed))
+	if mode == HELL:
+		var p := center(i).abs()
+		if maxf(p.x,p.z) < 8 and minf(p.x,p.z) < 4:
+			return -Sets.PIT_DEPTH*smoothstep(0,1.3,elapsed)*(1.0-smoothstep(PERIOD-1.5,PERIOD,elapsed))
 	return 0.0
 
 
@@ -170,6 +207,8 @@ func safe_sites() -> Array[Vector3]:
 	var sites: Array[Vector3] = []
 	for i in 64:
 		var at := center(i)
+		if mode == PLAY and absf(at.x) < 11 and absf(at.z) < 11:
+			continue
 		at.y = tile_height(i)+0.06
 		if at.y < 0 or (hp > 0 and subjects.has(mode) and subject.distance_to(at) < 5):
 			continue
@@ -183,6 +222,7 @@ func reset() -> void:
 	pending_desks.clear()
 	elapsed = 0
 	deck.clear()
+	rotation_complete = false
 	refresh()
 
 
@@ -197,7 +237,13 @@ func advance() -> void:
 			deck[0] = previous_scene
 	mode = deck.pop_back()
 	hp = MAX_HP
-	subject = center(27)+Vector3.DOWN*0.55 if mode == TANK else Vector3.ZERO
+	subject = Vector3.ZERO
+	if mode == TANK:
+		subject = center(27)+Vector3.DOWN*0.55
+	elif mode == STROBE:
+		subject.y = 5.0
+	elif mode == PLAY:
+		subject = Vector3(-7,0,-5)
 	patrol_tile = -1
 	heading = 0
 	elapsed = 0
@@ -215,6 +261,8 @@ func step(game, delta: float) -> void:
 				advance()
 				game._focus_supplies(false)
 			elif mode >= 0 and elapsed >= duration:
+				if deck.is_empty():
+					rotation_complete = true
 				previous_scene = mode
 				mode = WHITE
 				elapsed = 0
@@ -231,6 +279,7 @@ func step(game, delta: float) -> void:
 			move_hazard(game,delta)
 	for actor: RumbleActor in game.actors.values():
 		actor.swimming = live and is_swimmer(actor.position)
+		actor.play_surface = surface_under(actor.position) if live and mode == PLAY else ""
 	refresh()
 
 
@@ -250,7 +299,12 @@ func move_hazard(game, delta: float) -> void:
 			nearest = actor
 			best = distance
 	if mode == STROBE:
-		subject = Vector3(13*sin(elapsed*0.72),0,13*sin(elapsed*1.12))
+		var falling := clampf(elapsed-5.0,0,1)
+		subject = Vector3.UP*5*(1.0-falling*falling)
+		if elapsed < 6:
+			return
+		var roll := elapsed-6
+		subject = Vector3(13*sin(roll*0.96),0,13*sin(roll*1.4))
 		game._crush_focus_furniture(subject+Vector3.UP*BALL_RADIUS)
 		if hp <= 0:
 			return
@@ -261,12 +315,12 @@ func move_hazard(game, delta: float) -> void:
 				var away := actor.position-subject
 				away.y = 0
 				if away.length_squared() < 0.01:
-					away = Vector3(cos(elapsed*0.72),0,cos(elapsed*1.12))
+					away = Vector3(cos(roll*0.96),0,cos(roll*1.4))
 				if actor.riding:
 					game.segway.park(game.actors)
 				game._end_grapple(actor.actor_id)
 				actor._rig.launch_gust(0,(away.normalized()+Vector3.UP*0.15).normalized(),46,1.6)
-	elif mode in [HELL,BOXING]:
+	elif mode in [HELL,BOXING,PLAY]:
 		var goal := nearest.position if nearest else Vector3(11*sin(elapsed*0.55),0,11*cos(elapsed*0.55))
 		goal.y = 0
 		var flat := Vector3(subject.x,0,subject.z)
@@ -276,9 +330,9 @@ func move_hazard(game, delta: float) -> void:
 		if mode != BOXING or elapsed > 2.8:
 			flat = flat.move_toward(goal,delta*(5.3 if mode == BOXING else 3.85))
 		subject = flat
-		subject.y = tile_height(index_at(flat))
-		if mode == BOXING:
-			boxer_contact(game)
+		subject.y = terrain_y(flat)
+		if mode in [BOXING,PLAY]:
+			touch_contact(game)
 		elif nearest and elapsed > 1.5:
 			if flat.distance_to(goal) < 1.15 and absf(nearest.position.y-subject.y) < 2.15:
 				game._damage(nearest,0,nearest.health,Vector3.ZERO,TITLES[mode])
@@ -345,26 +399,43 @@ func swim(game, delta: float) -> void:
 			game._damage(target,0,target.health,Vector3.ZERO,"piranha")
 
 
-func pose_boxer() -> void:
-	var model: Node3D = subjects[BOXING]
+func terrain_y(p: Vector3) -> float:
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
+		p+Vector3.UP*5, p+Vector3.DOWN*3,1))
+	return hit.position.y if not hit.is_empty() else tile_height(index_at(p))
+
+
+func surface_under(feet: Vector3) -> String:
+	var ray := PhysicsRayQueryParameters3D.create(feet+Vector3.UP*0.35,feet+Vector3.DOWN*0.34,1|4)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return str(hit.collider.get_meta("focus_surface","")) if not hit.is_empty() else ""
+
+
+func pose_contact_boss() -> void:
+	var model: Node3D = subjects[mode]
 	model.position = subject
 	model.rotation.y = heading
-	model.get_node("Jab").position.z = -0.52-jab()
+	if mode == BOXING:
+		model.get_node("Jab").position.z = -0.52-jab()
+	else:
+		for limb: MeshInstance3D in model.get_children():
+			if limb.has_meta("crawl_phase"):
+				limb.position.z = float(limb.get_meta("rest_z"))+0.18*sin(elapsed*7+float(limb.get_meta("crawl_phase")))
 
 
-func boxer_contact(game) -> void:
-	pose_boxer()
-	var model: Node3D = subjects[BOXING]
+func touch_contact(game) -> void:
+	pose_contact_boss()
+	var model: Node3D = subjects[mode]
 	var space := get_world_3d().direct_space_state
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.collision_mask = 2 # Live ragdoll limbs.
-	for i in boxer_shapes.size():
-		query.shape = boxer_shapes[i]
+	for i in touch_shapes.size():
+		query.shape = touch_shapes[i]
 		query.transform = (model.get_child(i) as Node3D).global_transform.orthonormalized()
 		for hit in space.intersect_shape(query):
 			var actor: RumbleActor = game._actor_for(hit.collider)
 			if actor and actor.health > 0:
-				game._damage(actor,0,actor.health,Vector3.ZERO,"boxer")
+				game._damage(actor,0,actor.health,Vector3.ZERO,TITLES[mode])
 
 
 func capture() -> Array:
@@ -389,7 +460,7 @@ func refresh() -> void:
 	if mode != last_surface:
 		last_surface = mode
 		for i in lids.size():
-			lids[i].material_override = canvas if mode in [BOXING,STROBE] else screens
+			lids[i].material_override = canvas if mode == BOXING else (sand if islands.has(i) else screens)
 	var text := "%s   /   %d HP" % [TITLES[mode],ceili(hp)] if mode >= 0 else ""
 	if mode == WHITE:
 		text = "Next Idea in:"
@@ -403,6 +474,12 @@ func refresh() -> void:
 		var height := tile_height(i)
 		if tiles[i].position.y != height-0.2:
 			tiles[i].position.y = height-0.2
+		if islands.has(i):
+			islands[i].position.y = height
+	if play_place:
+		play_place.position.y = -4.0*(1.0-smoothstep(0,1.5,elapsed)*(1.0-smoothstep(PERIOD-1.5,PERIOD,elapsed)))
+	if cable:
+		cable.visible = hp > 0 and elapsed < 5
 	if ring:
 		ring.position.y = tile_height(27)
 	if subjects.has(mode):
@@ -414,6 +491,7 @@ func refresh() -> void:
 		boss_body.collision_layer = RumbleProjectile.BOSS_LAYER if model.visible else 0
 		if mode == STROBE:
 			model.get_child(0).rotation = Vector3(elapsed*2.8,elapsed*1.7,0)
-		elif mode == BOXING:
-			pose_boxer()
-			boss_body.get_child(model.get_node("Jab").get_index()).position.z = model.get_node("Jab").position.z
+		elif mode in [BOXING,PLAY]:
+			pose_contact_boss()
+			for part: MeshInstance3D in model.get_children():
+				boss_body.get_child(part.get_index()).position = part.position

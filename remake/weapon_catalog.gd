@@ -10,7 +10,8 @@ const KINDS := ["chair", "keyboard", "monitor", "cushion", "extinguisher", "copi
 	"bookcase", "cubicle_panel", "cubicle_return", "accounts_panel", "stall_partition", "stall_door", "reception_counter", "cafe_counter", "washstand", "mirror",
 	"poster", "chart", "locker", "bench", "strip_light", "outlet", "ceiling_light", "apple", "sandwich", "rotten_banana", "smoke_grenade", "explosive_grenade",
 	"yard_tire", "yard_wheel", "yard_car", "yard_wagon", "yard_beams", "yard_heap", "keycap", "vape_pen",
-	"skull","bone","boxing_glove","boxing_shoe","record","tambourine","dive_mask","swim_fin"]
+	"skull","bone","boxing_glove","boxing_shoe","record","tambourine","dive_mask","swim_fin",
+	"pit_ball_red","pit_ball_blue","pit_ball_green","pit_ball_yellow"]
 const DESK_GRENADES := ["smoke_grenade", "explosive_grenade"]
 const DESK_GRENADE_FUSE := 0.9
 const MOUNTED := ["mirror", "poster", "chart", "strip_light", "outlet", "ceiling_light"]
@@ -450,6 +451,11 @@ static func _build_recipe(kind: String) -> Dictionary:
 	var material := "plastic"
 	var parts: Array = []
 	match kind:
+		"pit_ball_red","pit_ball_blue","pit_ball_green","pit_ball_yellow":
+			var tint: Color = {"pit_ball_red":Color("f1394c"),"pit_ball_blue":Color("266be2"),
+				"pit_ball_green":Color("32c482"),"pit_ball_yellow":Color("ffce29")}[kind]
+			return _finish("Ball Pit Ball",tint,"plastic",[_part("ball","Play Ball","plastic",0.24,[
+				_s("Ball",Vector3.UP*0.23,Vector3.ONE*0.46,tint)])])
 		"skull":
 			var ivory := Color("e8dab9")
 			var geometry := [_s("Cranium",Vector3.UP*0.18,Vector3(0.29,0.31,0.27),ivory),

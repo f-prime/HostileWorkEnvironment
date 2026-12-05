@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 41
+const PROTOCOL := 42
 const RIFLE_RECOVERY := 0.16
 const SalvageCrane = preload("res://remake/salvage_crane.gd")
 var crane: SalvageCrane
@@ -355,7 +355,7 @@ func _build_arena(id: String) -> void:
 		prop.rotation.y = float(entry.yaw)
 		prop.name = "Supply%d" % index
 		add_child(prop)
-		if Catalog.FOOD.has(prop.kind):
+		if Catalog.FOOD.has(prop.kind) or (arena.focus and arena.focus.stage_supplies.has(index)):
 			prop.set_available(false)
 		pickups[index] = prop
 		arena.track_pickup(prop)
@@ -2621,7 +2621,7 @@ func _focus_supplies(white: bool) -> void:
 		for prop: RumblePickup in pickups.values():
 			if prop.has_meta("focus_prop") and prop.holder_id == 0 and prop.wind_owner == 0:
 				_remove_drop(prop.pickup_id)
-	else:
+	elif arena.focus.mode not in [arena.focus.PLAY,arena.focus.HELL]:
 		# Permanent dry islands in the aquarium, spaced around the arena.
 		var sites := [9,12,17,20,41,44]
 		var kinds: Array = arena.focus.PROPS[arena.focus.mode]
@@ -2639,7 +2639,15 @@ func _focus_supplies(white: bool) -> void:
 		var prop: RumblePickup = pickups[index]
 		if prop.holder_id != 0 or prop.wind_owner != 0:
 			continue
-		if index in arena.focus.extra_supplies:
+		if arena.focus.stage_supplies.has(index):
+			if not white and arena.focus.mode == arena.focus.stage_supplies[index]:
+				if not _restore_supply(prop,true,2|Pickup.HELD_SHIELD_LAYER):
+					prop.set_available(false)
+					pickup_returns[index] = _now()+0.4
+			else:
+				prop.set_available(false)
+				pickup_returns.erase(index)
+		elif index in arena.focus.extra_supplies:
 			if white:
 				prop.set_available(false)
 			elif not prop.available:
@@ -2729,6 +2737,10 @@ func _restore_focus_desks() -> void:
 
 
 func _restore_supply(prop: RumblePickup, force: bool = false, clearance_mask := 0) -> bool:
+	if arena.focus and arena.focus.stage_supplies.has(prop.pickup_id) and arena.focus.stage_supplies[prop.pickup_id] != arena.focus.mode:
+		if prop.holder_id == 0 and prop.wind_owner == 0:
+			prop.set_available(false)
+		return true
 	if not force and arena.focus and arena.focus.mode == arena.focus.WHITE and prop.pickup_id in arena.focus.extra_supplies:
 		return true
 	if not force and (prop.available or prop.holder_id != 0):
@@ -3713,12 +3725,17 @@ func _process(delta: float) -> void:
 		if phase in ["running", "overtime"] and not actors.is_empty():
 			active_round_play += delta
 		remaining -= delta
+		if phase == "running" and arena.focus and not arena.focus.rotation_complete:
+			remaining = maxf(remaining,0.01)
 		if remaining <= 0.0:
 			match phase:
 				"setup":
 					next_map = ArenaBallot.decide(map_votes, map_id, _custom_map_names())
 					phase = "running"
 					remaining = match_duration
+					if arena.focus:
+						var count := arena.focus.SCENES.size()
+						remaining = maxf(remaining,count*arena.focus.PERIOD+(count-1)*arena.focus.WHITE_SECONDS)
 					_broadcast("announce", ["OFFICE RUMBLE / OPEN FOR BUSINESS", "info"])
 					_broadcast("announce", ["NEXT QUARTER / " + str(ArenaBallot.available_maps(_custom_map_names())[next_map]), "info"])
 				"running":

@@ -75,4 +75,19 @@ static func hazard(mode: int) -> Node3D:
 				var glove := orb(root,Vector3(side*0.55,1.75,-0.52),Vector3.ONE*0.62,Color.CRIMSON)
 				if side == 1:
 					glove.name = "Jab"
+		5:
+			# A crawling silhouette: head held high, padded rear, palms and knees down.
+			var skin := Color("eba77e")
+			orb(root,Vector3(0,0.96,-0.05),Vector3(1.27,1.15,1.72),skin)
+			orb(root,Vector3(0,0.85,0.63),Vector3(1.38,1.04,1.05),Color("f4f2dd"))
+			orb(root,Vector3(0,1.51,-0.91),Vector3(1.21,1.24,1.07),skin)
+			orb(root,Vector3(0,1.51,-1.43),Vector3(0.18,0.17,0.18),skin)
+			orb(root,Vector3(0,1.28,-1.42),Vector3(0.36,0.21,0.13),Color.TURQUOISE)
+			for side: int in [-1,1]:
+				orb(root,Vector3(side*0.23,1.69,-1.38),Vector3(0.11,0.15,0.09),dark)
+				box(root,Vector3(side*0.63,0.91,0.49),Vector3(0.09,0.17,0.31),material(Color("8dd4e0")))
+				for front: int in [-1,1]:
+					var limb := orb(root,Vector3(side*0.5,0.38,front*0.83),Vector3(0.46,0.74,0.63),skin)
+					limb.set_meta("rest_z",limb.position.z)
+					limb.set_meta("crawl_phase",PI if front == side else 0)
 	return root

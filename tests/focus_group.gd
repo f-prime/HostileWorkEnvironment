@@ -37,23 +37,29 @@ func run() -> void:
 	var previous := -1
 	for cycle in 3:
 		var seen := {}
-		for slot in 4:
+		for slot in focus.SCENES.size():
 			focus.advance()
 			check(not seen.has(focus.mode) and previous != focus.mode,"Shuffle without repeats")
 			seen[focus.mode] = true
 			previous = focus.mode
 	game.phase = "running"
 	var actor = game._spawn_actor(1,"Panelist",false)
-	check(focus.SCENES.size() == 4,"Only four boss scenarios rotate")
+	check(focus.SCENES.size() == 5,"Five scenarios before reshuffle")
 	for scene in focus.SCENES:
 		focus.apply([scene,6.0,focus.center(0),0.0,300.0])
 		game._focus_supplies(false)
 		var kinds := {}
 		for prop: RumblePickup in game.pickups.values():
-			if prop.has_meta("focus_prop"):
+			if prop.has_meta("focus_prop") or (prop.available and focus.stage_supplies.get(prop.pickup_id,-1) == scene and prop.kind != "chair"):
 				kinds[prop.kind] = true
 				check(prop.available and prop.ammo > 0 and prop.kind in focus.PROPS[scene],"Usable scenario pickup")
-		check(kinds.size() == 2,"Both themed props spawned")
+		check(kinds.size() == focus.PROPS[scene].size(),"All themed props spawned")
+		if scene == focus.BOXING:
+			var seats := 0
+			for prop: RumblePickup in game.pickups.values():
+				if prop.available and focus.stage_supplies.get(prop.pickup_id,-1) == scene:
+					seats += 1
+			check(seats >= 36,"Boxing has rows of throwable audience chairs")
 		var points: int = actor.score
 		var kind: String = focus.PROPS[scene][0]
 		var missile = game._spawn_shot(10,1,kind,WeaponCatalog.component_ids(kind)[0],1,Transform3D.IDENTITY,Vector3.RIGHT*12)
@@ -70,6 +76,7 @@ func run() -> void:
 		game._focus_supplies(true)
 	focus.apply([focus.TANK,27.0,Vector3(1,-0.35,2),0.5,300.0])
 	check(focus.water.visible and focus.tile_height(0) < -1.5,"Tank floods sunken floor")
+	check(focus.islands.has(9) and not focus.islands.has(0),"Sand and palms only decorate islands")
 	var island: Vector3 = focus.safe_sites()[0] + Vector3.RIGHT
 	actor.reset_at(island)
 	var pool: Vector3 = focus.center(0)
@@ -157,24 +164,50 @@ func run() -> void:
 		check(focus.hp < 300 and actor.weapon_kind.is_empty(),"Thrown skull physically strikes the Reaper")
 	else:
 		check(false,"Hell supplies include a skull")
-	for id: int in [focus.HELL,focus.BOXING,focus.STROBE]:
+	for id: int in [focus.HELL,focus.BOXING,focus.PLAY,focus.STROBE]:
 		focus.apply([id,PI*2 + PI/12,Vector3.ZERO,0.0,300.0])
 		var at := Vector3.ZERO
 		if id == focus.STROBE:
+			focus.elapsed = 4.99
+			focus.move_hazard(game,0.016)
+			check(focus.subject.is_equal_approx(Vector3.UP*5),"Ball hangs at center for five seconds")
+			focus.elapsed = 5.5
+			focus.move_hazard(game,0.016)
+			check(focus.subject.y > 0 and focus.subject.y < 5 and focus.subject.x == 0,"Ball drops before rolling")
+			focus.elapsed = 6.6
 			focus.move_hazard(game,0.016)
 			at = focus.subject+Vector3(0,0,0.6)
 			actor.simulation_enabled = true
 			desk.position = focus.subject
 			desk.set_available(true)
+		elif id == focus.PLAY:
+			await physics_frame
+			await physics_frame
+			actor.reset_at(Vector3(0,0.65,0))
+			actor.play_surface = focus.surface_under(actor.position)
+			check(actor.play_surface == "bounce" and actor._jump_speed() > 10,"Inflatable bed boosts jump")
+			var slide_at := Vector3(5.6,1.05,0)
+			actor.play_surface = focus.surface_under(slide_at)
+			check(actor.play_surface == "slide" and actor._wish_velocity({}).z > 6,"Slide carries players toward pit")
+			check(focus.terrain_y(Vector3(5.6,0,-5)) > 2,"Castle has a climbable platform")
+			at = Vector3(0,0.65,0)
 		elif id == focus.BOXING:
-			check(focus.tile_height(27) > 0.7 and focus.ring.visible,"Ring rises above the floor")
-			actor.reset_at(Vector3(1.55,0.8,0))
+			check(focus.tile_height(27) > 1.5 and focus.ring.visible,"Elevated ring")
+			actor.reset_at(Vector3(1.55,1.7,0))
 			await physics_frame
 			await physics_frame
 			focus.elapsed = 2*PI
 			focus.move_hazard(game,0.016)
 			check(actor.health > 0,"Nearby player outside the boxer mesh survives")
-			at = Vector3.UP*0.8
+			for side in 4:
+				var stair := Vector3(2.9,0,5.46).rotated(Vector3.UP,side*PI/2)
+				check(absf(focus.terrain_y(stair)-0.825) < 0.12,"Usable corner stair")
+			at = Vector3.UP*1.7
+		elif id == focus.HELL:
+			await physics_frame
+			await physics_frame
+			at.y = focus.terrain_y(Vector3.ZERO)
+			check(at.y < -1.0 and focus.terrain_y(Vector3(0,0,6)) > at.y,"Shallow pit with sloped exit")
 		actor.reset_at(at)
 		await physics_frame
 		await physics_frame

@@ -1422,7 +1422,7 @@ func set_felled_mask(mask: int) -> void:
 		yard_trees[i].collision_layer = 1 if standing else 0
 
 
-func _pickup(kind: String, at: Vector3, yaw: float = 0.0, support_id: int = -1) -> int:
+func _pickup(kind: String, at: Vector3, yaw: float = 0.0, support_id: int = -1, reserve_navigation := true) -> int:
 	var id: int = pickup_spawns.size()
 	var world_yaw: float = yaw + global_rotation.y
 	var feet: Vector3 = to_global(at)
@@ -1436,7 +1436,7 @@ func _pickup(kind: String, at: Vector3, yaw: float = 0.0, support_id: int = -1) 
 	var bounds: AABB = Transform3D(Basis(Vector3.UP, world_yaw), feet) * shape_node.transform * AABB(-size * 0.5, size)
 	shape_node.free()
 	_furnishing_bounds.append(bounds)
-	if Catalog.FOOD.has(kind):
+	if Catalog.FOOD.has(kind) or not reserve_navigation:
 		return id
 	# Reserve authored envelopes, not duplicate bodies. Include small chairs and
 	# appliances so initial routes are valid with every actual prop instantiated.
