@@ -10,6 +10,7 @@ const FLIGHT_LAYER := 8
 const DEBRIS_LAYER := 64
 ## Held furniture shielding its holder; projectiles strike it before the actor.
 const SHIELD_LAYER := 128
+const BOSS_LAYER := 256
 
 var projectile_id: int = 0
 var owner_id: int = 0
@@ -44,7 +45,7 @@ var armed: bool = true:
 		var layer := FLIGHT_LAYER if value else DEBRIS_LAYER
 		if collision_layer != layer:
 			collision_layer = layer
-			collision_mask = 1 | 4 | FLIGHT_LAYER | DEBRIS_LAYER | SHIELD_LAYER | (2 | 16 | 32 if value else 0)
+			collision_mask = 1 | 4 | FLIGHT_LAYER | DEBRIS_LAYER | SHIELD_LAYER | (2 | 16 | 32 | BOSS_LAYER if value else 0)
 		var reports := 32 if value and simulation_enabled else 0
 		if max_contacts_reported != reports:
 			max_contacts_reported = reports

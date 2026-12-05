@@ -30,44 +30,48 @@ func run() -> void:
 		camera.position = Vector3(0,3.5,13)
 		camera.look_at(Vector3.ZERO)
 		camera.make_current()
-		for scene in 5:
-			focus.apply([scene,6.2,Vector3.ZERO,0.0])
+		for scene in focus.SCENES:
+			focus.apply([scene,6.2,Vector3.ZERO,0.0,300.0])
 			await RenderingServer.frame_post_draw
 		focus.reset()
 	var previous := -1
 	for cycle in 3:
 		var seen := {}
-		for slot in 5:
+		for slot in 4:
 			focus.advance()
 			check(not seen.has(focus.mode) and previous != focus.mode,"Shuffle without repeats")
 			seen[focus.mode] = true
 			previous = focus.mode
 	game.phase = "running"
 	var actor = game._spawn_actor(1,"Panelist",false)
-	focus.apply([focus.COLORS,6.1,Vector3.ZERO,0.0])
-	var spawn: Vector3 = game._safe_spawn(1)
-	check(focus.color_index(focus.index_at(spawn)) == focus.cue(),"Respawn on named color")
-	actor.set_pose(spawn,0,0)
-	actor.protected_until = 0
-	focus.move_hazard(game,0.016)
-	check(actor.health == 100,"Called color survives fire")
-	actor.set_pose(focus.center((focus.index_at(spawn)+1)%64),0,0)
-	focus.move_hazard(game,0.016)
-	check(actor.health == 0,"Other color is lethal")
-	var hot: int = focus.index_at(actor.position)
-	for x: float in [-1.99,1.99]:
-		for z: float in [-1.99,1.99]:
-			actor.reset_at(focus.center(hot)+Vector3(x,0,z))
-			focus.move_hazard(game,0.016)
-			check(actor.health == 0,"All four fire corners are lethal")
-	check(focus.flames[hot].visible and focus.flames[hot].mesh.size == Vector3(4,3,4),"Flame footprint covers exactly one tile")
-	focus.apply([focus.TANK,27.0,Vector3(1,-0.35,2),0.5])
+	check(focus.SCENES.size() == 4,"Only four boss scenarios rotate")
+	for scene in focus.SCENES:
+		focus.apply([scene,6.0,focus.center(0),0.0,300.0])
+		game._focus_supplies(false)
+		var kinds := {}
+		for prop: RumblePickup in game.pickups.values():
+			if prop.has_meta("focus_prop"):
+				kinds[prop.kind] = true
+				check(prop.available and prop.ammo > 0 and prop.kind in focus.PROPS[scene],"Usable scenario pickup")
+		check(kinds.size() == 2,"Both themed props spawned")
+		var points: int = actor.score
+		var kind: String = focus.PROPS[scene][0]
+		var missile = game._spawn_shot(10,1,kind,WeaponCatalog.component_ids(kind)[0],1,Transform3D.IDENTITY,Vector3.RIGHT*12)
+		game._shot_contact(missile,focus.boss_body,focus.subject,Vector3.UP)
+		check(focus.hp == 300-missile.damage and not missile.armed,"Thrown themed prop damages boss once")
+		game._remove_shot(missile)
+		var state: Array = focus.capture()
+		focus.reset()
+		focus.apply(state)
+		check(focus.hp == state[4],"Boss damage survives snapshot")
+		game._hit_focus_boss(focus.boss_body,1,300)
+		game._hit_focus_boss(focus.boss_body,1,300)
+		check(actor.score == points+3 and not focus.subjects[scene].visible and not focus.boss_body.collision_layer,"Boss KO removes hazard and awards exactly three kills")
+		game._focus_supplies(true)
+	focus.apply([focus.TANK,27.0,Vector3(1,-0.35,2),0.5,300.0])
 	check(focus.water.visible and focus.tile_height(0) < -1.5,"Tank floods sunken floor")
 	var island: Vector3 = focus.safe_sites()[0] + Vector3.RIGHT
 	actor.reset_at(island)
-	check(focus.at_launcher(actor.position),"Dry island has a harpoon station")
-	game.perform_action(1,"harpoon")
-	check(float(game.attack_ready.get(1,0)) > game._now(),"Island harpoon fires through combat input")
 	var pool: Vector3 = focus.center(0)
 	actor.set_pose(pool+Vector3.DOWN*1.6,0,0)
 	focus.subject = pool + Vector3(1.8,-0.55,0)
@@ -124,18 +128,44 @@ func run() -> void:
 	var white_state: Array = game._snapshot().focus
 	focus.reset()
 	focus.apply(white_state)
-	check(focus.mode == focus.WHITE and focus.signs[0].text.ends_with("1"),"Late join sees the remaining white countdown")
+	check(focus.mode == focus.WHITE and focus.signs[0].text == "Next Idea in:" and focus.numbers[0].text == "1","Late join sees the two-line countdown")
 	focus.step(game,0.11)
 	check(focus.mode >= 0 and actor.position == before,"Next scenario starts without moving the player")
 	chair.holder_id = 0
 	game.set_physics_process(false)
 	game.set_process(false)
+	focus.apply([focus.HELL,6.0,Vector3.ZERO,0.0,300.0])
+	game._focus_supplies(false)
+	actor.reset_at(Vector3(0,0.05,3))
+	actor.set_pose(actor.position,0,0)
+	var skull: RumblePickup
+	for prop: RumblePickup in game.pickups.values():
+		if prop.kind == "skull" and prop.available:
+			skull = prop
+			break
+	if skull:
+		skull.reset_home(Transform3D(Basis.IDENTITY,actor.interaction_eye()+Vector3.FORWARD),WeaponCatalog.component_ids("skull"))
+		await physics_frame
+		await physics_frame
+		game.perform_action(1,"pickup",{"id":skull.pickup_id})
+		check(actor.weapon_kind == "skull","Player can pick up the skull")
+		game.perform_action(1,"quick_throw",{"yaw":0.0,"pitch":0.0})
+		for i in 30:
+			await physics_frame
+			if focus.hp < 300:
+				break
+		check(focus.hp < 300 and actor.weapon_kind.is_empty(),"Thrown skull physically strikes the Reaper")
+	else:
+		check(false,"Hell supplies include a skull")
 	for id: int in [focus.HELL,focus.BOXING,focus.STROBE]:
-		focus.apply([id,PI*2 + PI/12,Vector3.ZERO,0.0])
+		focus.apply([id,PI*2 + PI/12,Vector3.ZERO,0.0,300.0])
 		var at := Vector3.ZERO
 		if id == focus.STROBE:
 			focus.move_hazard(game,0.016)
-			at = focus.subject
+			at = focus.subject+Vector3(0,0,0.6)
+			actor.simulation_enabled = true
+			desk.position = focus.subject
+			desk.set_available(true)
 		elif id == focus.BOXING:
 			check(focus.tile_height(27) > 0.7 and focus.ring.visible,"Ring rises above the floor")
 			actor.reset_at(Vector3(1.55,0.8,0))
@@ -149,6 +179,14 @@ func run() -> void:
 		await physics_frame
 		await physics_frame
 		focus.move_hazard(game,0.016)
+		if id == focus.STROBE:
+			check(not desk.available,"Mirror ball destroys furniture in its path")
+			check(actor.health > 0 and actor._rig.gust_time > 0,"Ball launches player alive")
+			for i in 75:
+				await physics_frame
+				game._check_gust_crash(actor,1.0/60)
+				if actor.health <= 0:
+					break
 		check(actor.health == 0,"Lethal contact with %s" % focus.TITLES[id])
 	game._switch_arena("office")
 	check(game.arena.focus == null,"Map switch removes show")

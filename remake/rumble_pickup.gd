@@ -289,6 +289,8 @@ func _update_collision_filters() -> void:
 	var held := usable and holder_id != 0
 	var layer := RumbleProjectile.DEBRIS_LAYER if walk_through else 4
 	var mask := CARRY_SOLIDS | RumbleProjectile.FLIGHT_LAYER if walk_through else 15
+	if wind_owner != 0:
+		mask |= RumbleProjectile.BOSS_LAYER
 	collision_layer = layer if solid else (HELD_SHIELD_LAYER if held else 0)
 	collision_mask = mask if solid else (PROJECTILE_LAYER if held else 0)
 	for body: RigidBody3D in _bodies.values():
@@ -565,6 +567,7 @@ func clear_wind() -> void:
 	for body: RigidBody3D in [self] + _bodies.values():
 		body.max_contacts_reported = 0
 	wind_owner = 0
+	_update_collision_filters()
 	_wind_left = 0
 	_wind_motion.clear()
 	_wind_hits.clear()
@@ -579,6 +582,7 @@ func blow_loose(owner_id: int, direction: Vector3, speed: float, source := "leaf
 	if wind_owner != owner_id:
 		_wind_hits.clear()
 	wind_owner = owner_id
+	_update_collision_filters()
 	_impact_source = source
 	_wind_left = 1.5
 	for body: RigidBody3D in [self] + _bodies.values():
@@ -601,14 +605,14 @@ func _wind_contacts(delta: float) -> void:
 		_wind_motion[body] = body.linear_velocity
 		for i in state.get_contact_count():
 			var collider := state.get_contact_collider_object(i) as Node
-			if not collider or not collider.has_meta("actor"):
+			if not collider or not (collider.has_meta("actor") or collider.has_meta("focus_boss")):
 				continue
-			var id := int(collider.get_meta("actor_id"))
+			var id := int(collider.get_meta("actor_id",collider.get_instance_id()))
 			var speed := -motion.dot(state.get_contact_local_normal(i))
 			if id == wind_owner or _wind_hits.has(id) or speed < 3.0:
 				continue
 			_wind_hits[id] = true
-			wind_hit.emit(collider.get_meta("actor"), wind_owner, speed, motion, state.get_contact_local_position(i), _impact_source)
+			wind_hit.emit(collider.get_meta("actor",collider), wind_owner, speed, motion, state.get_contact_local_position(i), _impact_source)
 
 
 func _physics_process(delta: float) -> void:

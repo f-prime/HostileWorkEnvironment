@@ -1,10 +1,14 @@
 extends Node3D
 
 const Art = preload("res://remake/focus_art.gd")
-enum { TANK, COLORS, STROBE, HELL, BOXING }
-const TITLES := ["FISH TANK", "COLOR TEST", "MIRROR BALL", "INFERNO", "MAIN EVENT"]
-const WORDS := ["RED", "BLUE", "GREEN", "YELLOW"]
-const PALETTE := [Color("ed3045"), Color("277df9"), Color("1bc268"), Color("ffdb38")]
+enum { TANK = 0, STROBE = 2, HELL, BOXING }
+const SCENES := [TANK, STROBE, HELL, BOXING]
+const TITLES := {TANK:"PIRANHA", STROBE:"MIRROR BALL", HELL:"GRIM REAPER", BOXING:"BOXER"}
+const PROPS := {TANK:["dive_mask","swim_fin"], STROBE:["record","tambourine"], HELL:["skull","bone"], BOXING:["boxing_glove","boxing_shoe"]}
+const MAX_HP := 300.0
+const BALL_RADIUS := 2.1
+var hp := MAX_HP
+var boss_body: StaticBody3D
 const PERIOD := 30.0
 const WHITE := -2
 const WHITE_SECONDS := 10.0
@@ -23,14 +27,10 @@ var subject := Vector3.ZERO
 var heading := 0.0
 var gentle := false
 var screens := ShaderMaterial.new()
-var disco := ShaderMaterial.new()
-var walls: Array[MeshInstance3D] = []
 var signs: Array[Label3D] = []
-var palette: Array[Material] = []
+var numbers: Array[Label3D] = []
 var tiles: Array[StaticBody3D] = []
 var lids: Array[MeshInstance3D] = []
-var flames: Array[MeshInstance3D] = []
-var launchers: Array[Node3D] = []
 var subjects := {}
 var water: MeshInstance3D
 var ring: Node3D
@@ -55,17 +55,12 @@ func slab(at: Vector3, size: Vector3, movable := false) -> StaticBody3D:
 
 func build(arena) -> void:
 	screens.shader = preload("res://remake/focus_screens.gdshader")
-	disco.shader = preload("res://remake/disco_tiles.gdshader")
-	disco.set_shader_parameter("use_show_clock", true)
-	for color: Color in PALETTE:
-		var mat := Art.material(color)
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		palette.append(mat)
 	for side in 4:
 		var yaw := side * PI * 0.5
 		var wall := slab(Vector3(0, 4.5, -16.12).rotated(Vector3.UP,yaw),Vector3(32.4,13,0.24))
 		wall.rotation.y = yaw
-		walls.append(Art.box(wall,Vector3.ZERO,Vector3(32.4,13,0.24),screens))
+		wall.set_meta("focus_wall",true)
+		Art.box(wall,Vector3.ZERO,Vector3(32.4,13,0.24),screens)
 		var sign_node := Label3D.new()
 		sign_node.position = Vector3(0,2,0.18)
 		sign_node.pixel_size = 0.018
@@ -73,8 +68,13 @@ func build(arena) -> void:
 		sign_node.outline_size = 18
 		wall.add_child(sign_node)
 		signs.append(sign_node)
+		var number := sign_node.duplicate() as Label3D
+		number.position.y = 0
+		number.font_size = 320
+		wall.add_child(number)
+		numbers.append(number)
 	var ceiling := slab(Vector3.UP*11,Vector3(32.4,0.2,32.4))
-	walls.append(Art.box(ceiling,Vector3.ZERO,Vector3(32.4,0.2,32.4),screens))
+	Art.box(ceiling,Vector3.ZERO,Vector3(32.4,0.2,32.4),screens)
 	slab(Vector3.DOWN*(DEPTH+0.51),Vector3(32,1,32))
 	for i in 64:
 		var at := center(i)
@@ -94,8 +94,7 @@ func load_scene_props() -> void:
 		scenery.free()
 		scenery = null
 	subjects.clear()
-	flames.clear()
-	launchers.clear()
+	boss_body = null
 	boxer_shapes.clear()
 	water = null
 	ring = null
@@ -104,31 +103,16 @@ func load_scene_props() -> void:
 		return
 	scenery = Node3D.new()
 	add_child(scenery)
-	if mode == COLORS:
-		var fire := ShaderMaterial.new()
-		fire.shader = preload("res://remake/focus_fire.gdshader")
-		var column := BoxMesh.new()
-		column.size = Vector3(4,3,4)
-		for i in 64:
-			flames.append(Art.piece(scenery,column,center(i)+Vector3.UP*1.51,Vector3.ONE,fire))
-		return
 	var model := Art.hazard(mode)
 	subjects[mode] = model
 	scenery.add_child(model)
 	if mode == TANK:
 		water = Art.box(scenery,Vector3.DOWN*0.32,Vector3(32,0.05,32),Art.material(Color("2086ae")))
-		var launcher := Node3D.new()
-		Art.box(launcher,Vector3.UP*0.28,Vector3(0.18,0.56,0.18),Art.material(Color("385269")))
-		Art.box(launcher,Vector3(0,0.57,0),Vector3(0.2,0.18,0.85),Art.material(Color("f69923")))
-		Art.cone(launcher,Vector3(0,0.57,-0.50),Vector3(0.20,0.38,0.20),Color.SILVER).rotation.x = -PI/2
-		for i in 64:
-			var mount := launcher.duplicate() as Node3D
-			scenery.add_child(mount)
-			mount.position = center(i)+Vector3.RIGHT
-			launchers.append(mount)
-		launcher.free()
-	if mode != BOXING:
-		return
+	boss_body = StaticBody3D.new()
+	boss_body.collision_layer = RumbleProjectile.BOSS_LAYER
+	boss_body.collision_mask = 0
+	boss_body.set_meta("focus_boss",true)
+	scenery.add_child(boss_body)
 	# Bake the actual mesh scales into the convex shapes (Jolt queries use unit bases).
 	for part: MeshInstance3D in model.get_children():
 		var shape := ConvexPolygonShape3D.new()
@@ -137,7 +121,15 @@ func load_scene_props() -> void:
 			points[i] *= part.scale
 		shape.points = points
 		shape.margin = 0.001
-		boxer_shapes.append(shape)
+		var collision := CollisionShape3D.new()
+		collision.position = part.position
+		collision.rotation = part.rotation
+		collision.shape = shape
+		boss_body.add_child(collision)
+		if mode == BOXING:
+			boxer_shapes.append(shape)
+	if mode != BOXING:
+		return
 	ring = Node3D.new()
 	scenery.add_child(ring)
 	for x: int in [-1,1]:
@@ -159,18 +151,6 @@ static func index_at(p: Vector3) -> int:
 	return clampi(floori((p.z+16)/4),0,7)*8 + clampi(floori((p.x+16)/4),0,7)
 
 
-func color_index(i: int) -> int:
-	return (i%8 + 2*floori(i/8.0) + floori(elapsed/7.5)) % 4
-
-
-func cue() -> int:
-	return [2,0,3,1][clampi(floori(elapsed/7.5),0,3)]
-
-
-func burning() -> bool:
-	return mode == COLORS and fmod(elapsed,7.5) >= 5.7
-
-
 func tile_height(i: int) -> float:
 	if mode == TANK:
 		# Lift the submerged players and their loose furniture before the next set.
@@ -186,21 +166,12 @@ func tile_height(i: int) -> float:
 	return 0.0
 
 
-func at_launcher(p: Vector3) -> bool:
-	if mode != TANK or p.y < -0.3 or p.y > 1.4:
-		return false
-	var i := index_at(p)
-	return tile_height(i) > -0.1 and p.distance_to(center(i)+Vector3.RIGHT) < 1.75
-
-
 func safe_sites() -> Array[Vector3]:
 	var sites: Array[Vector3] = []
 	for i in 64:
-		if mode == COLORS and color_index(i) != cue():
-			continue
 		var at := center(i)
 		at.y = tile_height(i)+0.06
-		if at.y < 0 or (subjects.has(mode) and subject.distance_to(at) < 5):
+		if at.y < 0 or (hp > 0 and subjects.has(mode) and subject.distance_to(at) < 5):
 			continue
 		sites.append(at)
 	return sites
@@ -219,12 +190,13 @@ func advance() -> void:
 	if mode >= 0:
 		previous_scene = mode
 	if deck.is_empty():
-		deck = [TANK,COLORS,STROBE,HELL,BOXING]
+		deck = SCENES.duplicate()
 		deck.shuffle()
 		if deck.back() == previous_scene:
-			deck[4] = deck[0]
+			deck[-1] = deck[0]
 			deck[0] = previous_scene
 	mode = deck.pop_back()
+	hp = MAX_HP
 	subject = center(27)+Vector3.DOWN*0.55 if mode == TANK else Vector3.ZERO
 	patrol_tile = -1
 	heading = 0
@@ -263,17 +235,10 @@ func step(game, delta: float) -> void:
 
 
 func move_hazard(game, delta: float) -> void:
+	if hp <= 0:
+		return
 	if mode == TANK:
 		swim(game,delta)
-		return
-	if mode == COLORS:
-		if burning():
-			for actor: RumbleActor in game.actors.values():
-				if color_index(index_at(actor.position)) != cue():
-					game._damage(actor,0,actor.health,Vector3.ZERO,"color_fire")
-			for minion: RumbleMinion in game.minions.values():
-				if color_index(index_at(minion.position)) != cue():
-					game._destroy_minion(minion,0)
 		return
 	var nearest: RumbleActor
 	var best := INF
@@ -286,9 +251,21 @@ func move_hazard(game, delta: float) -> void:
 			best = distance
 	if mode == STROBE:
 		subject = Vector3(13*sin(elapsed*0.72),0,13*sin(elapsed*1.12))
+		game._crush_focus_furniture(subject+Vector3.UP*BALL_RADIUS)
+		if hp <= 0:
+			return
 		for actor: RumbleActor in game.actors.values():
-			if (actor.position+Vector3.UP*0.95).distance_to(subject+Vector3.UP*2.1) <= 2.48:
-				game._damage(actor,0,actor.health,Vector3.ZERO,"mirror_ball")
+			if not game._can_damage(actor,0) or (actor._rig.gust_time > 0 and actor._rig.gust_owner == 0):
+				continue
+			if (actor.position+Vector3.UP*0.95).distance_to(subject+Vector3.UP*BALL_RADIUS) <= BALL_RADIUS+0.38:
+				var away := actor.position-subject
+				away.y = 0
+				if away.length_squared() < 0.01:
+					away = Vector3(cos(elapsed*0.72),0,cos(elapsed*1.12))
+				if actor.riding:
+					game.segway.park(game.actors)
+				game._end_grapple(actor.actor_id)
+				actor._rig.launch_gust(0,(away.normalized()+Vector3.UP*0.15).normalized(),46,1.6)
 	elif mode in [HELL,BOXING]:
 		var goal := nearest.position if nearest else Vector3(11*sin(elapsed*0.55),0,11*cos(elapsed*0.55))
 		goal.y = 0
@@ -391,7 +368,7 @@ func boxer_contact(game) -> void:
 
 
 func capture() -> Array:
-	return [mode,elapsed,subject,heading]
+	return [mode,elapsed,subject,heading,hp]
 
 
 func apply(data: Array) -> void:
@@ -399,6 +376,7 @@ func apply(data: Array) -> void:
 	elapsed = data[1]
 	subject = data[2]
 	heading = data[3]
+	hp = data[4]
 	refresh()
 
 
@@ -408,57 +386,34 @@ func refresh() -> void:
 	screens.set_shader_parameter("scene",mode)
 	screens.set_shader_parameter("clock",elapsed)
 	screens.set_shader_parameter("gentle",gentle)
-	disco.set_shader_parameter("animate_tiles",not gentle and elapsed > 2)
-	disco.set_shader_parameter("show_clock",maxf(0,elapsed-2))
-	var sections := mode == COLORS and elapsed >= 2.0
-	var surface := 10+floori(elapsed/7.5) if sections else mode
-	if surface != last_surface:
-		last_surface = surface
-		for wall in walls:
-			wall.material_override = disco if mode == COLORS else screens
+	if mode != last_surface:
+		last_surface = mode
 		for i in lids.size():
-			var mat: Material = screens
-			if mode == COLORS:
-				mat = palette[color_index(i)] if sections else disco
-			elif mode == BOXING:
-				mat = canvas
-			lids[i].material_override = mat
-	var text: String = TITLES[mode] if mode >= 0 else ""
+			lids[i].material_override = canvas if mode in [BOXING,STROBE] else screens
+	var text := "%s   /   %d HP" % [TITLES[mode],ceili(hp)] if mode >= 0 else ""
 	if mode == WHITE:
-		text = "NEXT SCENE   /   %d" % ceili(WHITE_SECONDS-elapsed)
-	if sections:
-		text = "%s   /   %s" % [WORDS[cue()], "FIRE" if burning() else str(ceili(5.7-fmod(elapsed,7.5)))]
+		text = "Next Idea in:"
+	for number in numbers:
+		number.text = str(maxi(1,ceili(WHITE_SECONDS-elapsed))) if mode == WHITE else ""
 	for sign_node in signs:
+		sign_node.position.y = 3.6 if mode == WHITE else 2.0
 		if sign_node.text != text:
 			sign_node.text = text
 	for i in tiles.size():
 		var height := tile_height(i)
 		if tiles[i].position.y != height-0.2:
 			tiles[i].position.y = height-0.2
-		if mode == TANK:
-			launchers[i].position.y = height
-			launchers[i].visible = height > -0.1
-		elif mode == COLORS:
-			flames[i].visible = burning() and color_index(i) != cue()
 	if ring:
 		ring.position.y = tile_height(27)
 	if subjects.has(mode):
 		var model: Node3D = subjects[mode]
 		model.position = subject
 		model.rotation.y = heading
+		model.visible = hp > 0 and (mode != TANK or tile_height(index_at(subject)) <= -1.0)
+		boss_body.transform = model.transform
+		boss_body.collision_layer = RumbleProjectile.BOSS_LAYER if model.visible else 0
 		if mode == STROBE:
 			model.get_child(0).rotation = Vector3(elapsed*2.8,elapsed*1.7,0)
 		elif mode == BOXING:
 			pose_boxer()
-		elif mode == TANK:
-			model.visible = tile_height(index_at(subject)) <= -1.0
-
-
-func show_shot(origin: Vector3, hit: Vector3) -> void:
-	var dart := Art.box(self,origin,Vector3(0.055,0.055,0.92),Art.material(Color.SILVER))
-	if origin.distance_squared_to(hit) > 0.0001:
-		var direction := origin.direction_to(hit)
-		dart.quaternion = Basis.looking_at(direction,Vector3.RIGHT if absf(direction.y) > 0.99 else Vector3.UP).get_rotation_quaternion()
-	var flight := dart.create_tween()
-	flight.tween_property(dart,"position",hit,origin.distance_to(hit)/80.0)
-	flight.tween_callback(dart.queue_free)
+			boss_body.get_child(model.get_node("Jab").get_index()).position.z = model.get_node("Jab").position.z

@@ -202,12 +202,12 @@ func clear_gust() -> void:
 	gust_owner = 0
 
 
-func launch_gust(owner: int, direction: Vector3, speed: float) -> void:
+func launch_gust(owner: int, direction: Vector3, speed: float, duration := 0.95) -> void:
 	var kick := direction * clampf(speed - bodies[0].linear_velocity.dot(direction), 0, speed)
 	if kick.length() < 0.5:
 		return
 	gust_owner = owner
-	gust_time = 0.95
+	gust_time = duration
 	stagger = maxf(stagger, gust_time)
 	gust_motion = bodies[0].linear_velocity + kick
 	for body in bodies:
@@ -217,7 +217,7 @@ func launch_gust(owner: int, direction: Vector3, speed: float) -> void:
 
 ## Sample actual contact normals against pre-solver motion. A floor sliding
 ## under a horizontally blown employee isn't a head-on crash.
-func gust_contact(delta: float) -> Dictionary:
+func gust_contact(delta: float, walls_only := false) -> Dictionary:
 	if gust_time <= delta:
 		clear_gust()
 		return {}
@@ -231,6 +231,8 @@ func gust_contact(delta: float) -> Dictionary:
 		for i in state.get_contact_count():
 			var obstacle := state.get_contact_collider_object(i) as CollisionObject3D
 			if not obstacle or not (obstacle.collision_layer & (1 | 4)) or (held_pickup and (obstacle == held_pickup or held_pickup.is_ancestor_of(obstacle))):
+				continue
+			if walls_only and not obstacle.has_meta("focus_wall"):
 				continue
 			var normal := state.get_contact_local_normal(i)
 			var closing := -gust_motion.dot(normal)

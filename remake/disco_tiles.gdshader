@@ -1,8 +1,6 @@
 shader_type spatial;
 
 uniform bool animate_tiles = true;
-uniform bool use_show_clock = false;
-uniform float show_clock = 0.0;
 
 varying vec2 tile_position;
 varying vec3 part_origin;
@@ -37,7 +35,7 @@ void fragment() {
 	float inset = smoothstep(0.045 - aa, 0.045 + aa + 0.001, border);
 
 	float phase = dot(tile, vec2(0.19, 0.13)) + dot(floor(part_origin * 2.0), vec3(0.07, 0.17, 0.11));
-	float cycle = phase + (animate_tiles ? (use_show_clock ? show_clock : TIME) * 0.24 : 0.0);
+	float cycle = phase + (animate_tiles ? TIME * 0.24 : 0.0);
 	vec3 wave = 0.5 + 0.5 * cos(TAU * (cycle + vec3(0.0, 0.333333, 0.666667)));
 	vec3 color = vec3(0.035) + wave * wave * vec3(0.94, 0.80, 0.98);
 	ALBEDO = mix(vec3(0.035, 0.030, 0.055), color, inset);

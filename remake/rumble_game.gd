@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 40
+const PROTOCOL := 41
 const RIFLE_RECOVERY := 0.16
 const SalvageCrane = preload("res://remake/salvage_crane.gd")
 var crane: SalvageCrane
@@ -36,6 +36,7 @@ const GRAPPLE_REACH := 1.5
 const PICKUP_REACH := 3.4
 const PICKUP_ASSIST_ANGLE := 22.0
 var _pickup_search := SphereShape3D.new()
+var _mirror_sphere := SphereShape3D.new()
 const GRAPPLE_BREAK_DISTANCE := 2.1
 const RPG_BLAST_RADIUS := 8.0
 const RPG_FULL_DAMAGE_RADIUS := 2.0
@@ -771,6 +772,7 @@ func _desk_grenade(kind: int, at: Vector3, id: int) -> void:
 		_broadcast("combat_event", ["desk_smoke", id, 0, at, ""])
 		return
 	desk_fire_until = desk_smoke_until
+	_focus_blast(at,id,DESK_GRENADE_REACH,45)
 	_broadcast("combat_event", ["desk_blast", id, 0, at, ""])
 	var nearest := DESK_GRENADE_REACH
 	var target := -1
@@ -1107,9 +1109,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if actor and crane and actor.actor_id == crane.pilot:
 			_send_action("crane_toggle")
-			return
-		if actor and arena.focus and arena.focus.at_launcher(actor.position):
-			_send_action("harpoon")
 			return
 		if actor and is_shielding(actor):
 			# Riot Shield is always up; attack does nothing while carrying it.
@@ -1589,17 +1588,6 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 	if actor.weapon_kind == "helicopter_key" and action not in ["charge", "fire", "quick_throw"]:
 		return
 	var now := _now()
-	if action == "harpoon":
-		if arena.focus and arena.focus.at_launcher(actor.position) and now >= float(attack_ready.get(id, 0.0)):
-			attack_ready[id] = now + 0.9
-			actor.protected_until = 0.0
-			var ray := _aim_query(actor, 48.0)
-			var target := _actor_for(ray.get("collider"))
-			var at: Vector3 = ray.get("position", actor.interaction_eye() + actor.get_aim_direction() * 48.0)
-			if target:
-				_damage(target, id, 55, actor.get_aim_direction() * 5.0, "harpoon", at)
-			_broadcast("combat_event", ["harpoon", id, 0, at, "harpoon"])
-		return
 	if actor.weapon_kind in POWER_TOOLS and action in ["power_tool", "charge", "fire"]:
 		var tool: RumblePickup = pickups.get(held_bodies.get(id, -1))
 		if tool and tool.kind == actor.weapon_kind and tool.holder_id == id and now >= float(attack_ready.get(id, 0.0)):
@@ -1684,7 +1672,8 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			actor.protected_until = 0.0
 			var direction := actor.shot_direction()
 			var origin := actor.interaction_eye()
-			var rifle_sight := _aim_query(actor, 75.0, direction)
+			var rifle_sight := _aim_query(actor, 75.0, direction, Shot.BOSS_LAYER)
+			_hit_focus_boss(rifle_sight.get("collider"),id,RIFLE_DAMAGE)
 			var at: Vector3 = rifle_sight.get("position", origin + direction * 75.0)
 			var rifle_supply := _pickup_for(rifle_sight.get("collider")) if not rifle_sight.is_empty() else null
 			if rifle_supply and rifle_supply.holder_id != 0 and rifle_supply.holder_id != id:
@@ -1916,7 +1905,7 @@ func _punch_contact(actor: RumbleActor) -> void:
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = _punch_shape
 	query.transform = arm.translated_local(Vector3.DOWN * RumbleActor.PUNCH_ARM_LENGTH * 0.5)
-	query.collision_mask = 2
+	query.collision_mask = 2 | Shot.BOSS_LAYER
 	query.exclude = actor.collision_rids()
 	var space := get_world_3d().direct_space_state
 	var victim: RumbleActor
@@ -1924,6 +1913,11 @@ func _punch_contact(actor: RumbleActor) -> void:
 	var closest := INF
 	for hit: Dictionary in space.intersect_shape(query, 64):
 		var limb := hit.collider as Node3D
+		if arena.focus and limb == arena.focus.boss_body:
+			var sight := _aim_query(actor, RumbleActor.PUNCH_ARM_LENGTH+0.7, actor.get_aim_direction(), Shot.BOSS_LAYER)
+			if _hit_focus_boss(sight.get("collider"),actor.actor_id,10):
+				return
+			continue
 		var target := _actor_for(limb)
 		if not target or not _can_damage(target, actor.actor_id):
 			continue
@@ -2094,11 +2088,11 @@ func _actor_for(collider: Object) -> RumbleActor:
 	return collider.get_meta("actor") as RumbleActor if collider is Node and collider.has_meta("actor") else null
 
 
-func _aim_query(actor: RumbleActor, distance: float, direction := Vector3.ZERO) -> Dictionary:
+func _aim_query(actor: RumbleActor, distance: float, direction := Vector3.ZERO, extra_mask := 0) -> Dictionary:
 	var origin := actor.interaction_eye()
 	if direction.is_zero_approx():
 		direction = actor.get_aim_direction()
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * distance, 1 | 2 | 4 | RumblePickup.HELD_SHIELD_LAYER)
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * distance, 1 | 2 | 4 | RumblePickup.HELD_SHIELD_LAYER | extra_mask)
 	query.exclude = actor.collision_rids()
 	# Never let your own carried furniture block your aiming ray.
 	var held: RumblePickup = pickups.get(int(held_bodies.get(actor.actor_id, -1)))
@@ -2109,7 +2103,7 @@ func _aim_query(actor: RumbleActor, distance: float, direction := Vector3.ZERO) 
 
 func _throw_direction(actor: RumbleActor, prop: RumblePickup, center: Vector3, direction: Vector3) -> Vector3:
 	var eye := actor.interaction_eye()
-	var query := PhysicsRayQueryParameters3D.create(eye, eye + direction * 75.0, 1 | 2 | 4 | RoofAccess.HELICOPTER_LAYER, actor.collision_rids() + _pickup_rids(prop))
+	var query := PhysicsRayQueryParameters3D.create(eye, eye + direction * 75.0, 1 | 2 | 4 | RoofAccess.HELICOPTER_LAYER | Shot.BOSS_LAYER, actor.collision_rids() + _pickup_rids(prop))
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	var offset: Vector3 = hit.get("position", eye + direction * 75.0) - center
 	return offset.normalized() if offset.dot(direction) > 0.0 else direction
@@ -2342,9 +2336,12 @@ func _gust_object_speed(mass_kg: float, distance: float) -> float:
 	return clampf(25.0 / (1.0 + 0.20 * sqrt(mass_kg)), 6.0, 22.0) * lerpf(1.0, 0.72, distance / GUST_RANGE)
 
 
-func _wind_object_hit(victim: RumbleActor, owner_id: int, speed: float, motion: Vector3, point: Vector3, source := "leaf_blower") -> void:
-	if actors.has(owner_id) and _can_damage(victim, owner_id):
-		_damage(victim, owner_id, clampf(speed * 2.6, 8, 55), motion.normalized() * minf(speed, 10), source, point)
+func _wind_object_hit(victim: Node, owner_id: int, speed: float, motion: Vector3, point: Vector3, source := "leaf_blower") -> void:
+	var damage := clampf(speed * 2.6, 8, 55)
+	if _hit_focus_boss(victim,owner_id,damage):
+		return
+	if victim is RumbleActor and actors.has(owner_id) and _can_damage(victim, owner_id):
+		_damage(victim, owner_id, damage, motion.normalized() * minf(speed, 10), source, point)
 		_broadcast("combat_event", ["gust_crash", owner_id, victim.actor_id, point, "leaf_blower"])
 
 
@@ -2353,8 +2350,12 @@ func _check_gust_crash(victim: RumbleActor, delta: float) -> void:
 	if not _can_damage(victim, rig.gust_owner):
 		rig.clear_gust()
 		return
-	var impact := rig.gust_contact(delta)
+	var mirror_launch := rig.gust_owner == 0 and arena.focus != null
+	var impact := rig.gust_contact(delta,mirror_launch)
 	if impact.is_empty():
+		return
+	if mirror_launch:
+		_damage(victim,0,victim.health,Vector3.ZERO,"mirror_ball",impact.point)
 		return
 	var prop := _pickup_for(impact.obstacle)
 	if prop and prop.available and prop.holder_id == 0 and not _reserved_tool(prop) and prop.kind not in Catalog.OBJECTIVE_ITEMS:
@@ -2371,13 +2372,15 @@ func _check_gust_crash(victim: RumbleActor, delta: float) -> void:
 func _saw_contact(actor: RumbleActor, saw: RumblePickup) -> void:
 	var eye := actor.grapple_eye()
 	var direction := actor.get_aim_direction()
-	var query := PhysicsRayQueryParameters3D.create(eye, eye + direction * 2.35, 1 | 2 | 4 | 32)
+	var query := PhysicsRayQueryParameters3D.create(eye, eye + direction * 2.35, 1 | 2 | 4 | 32 | Shot.BOSS_LAYER)
 	query.exclude = actor.collision_rids() + saw.collision_rids()
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	_broadcast("combat_event", ["saw", actor.actor_id, 0, eye, "chainsaw"])
 	if hit.is_empty():
 		return
 	var collider: Node = hit.collider
+	if _hit_focus_boss(collider,actor.actor_id,23):
+		return
 	if collider.has_meta("tree_index"):
 		var index := int(collider.get_meta("tree_index"))
 		if arena.felled_mask & (1 << index):
@@ -2614,6 +2617,21 @@ func _settle_supported_props(support: RumblePickup) -> void:
 
 
 func _focus_supplies(white: bool) -> void:
+	if white:
+		for prop: RumblePickup in pickups.values():
+			if prop.has_meta("focus_prop") and prop.holder_id == 0 and prop.wind_owner == 0:
+				_remove_drop(prop.pickup_id)
+	else:
+		# Permanent dry islands in the aquarium, spaced around the arena.
+		var sites := [9,12,17,20,41,44]
+		var kinds: Array = arena.focus.PROPS[arena.focus.mode]
+		for i in sites.size():
+			if not _make_body_room():
+				break
+			var kind: String = kinds[i%kinds.size()]
+			var at := arena.focus.center(sites[i])+Vector3.UP*0.25
+			var item := _new_pickup(kind,Catalog.component_ids(kind),Transform3D(Basis.IDENTITY,at))
+			item.set_meta("focus_prop",true)
 	# Only map-authored furniture belongs to the set. Never recall a player's
 	# weapon, a moving throw, a dynamic drop, or a projectile during live play.
 	arena.focus.pending_desks.clear()
@@ -2630,6 +2648,62 @@ func _focus_supplies(white: bool) -> void:
 			arena.focus.pending_desks.append(index)
 	if white:
 		_restore_focus_desks()
+
+
+func _crush_focus_furniture(at: Vector3) -> void:
+	_mirror_sphere.radius = arena.focus.BALL_RADIUS
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _mirror_sphere
+	query.transform.origin = at
+	query.collision_mask = 4 | Shot.DEBRIS_LAYER | Pickup.HELD_SHIELD_LAYER
+	for hit in get_world_3d().direct_space_state.intersect_shape(query,128):
+		var debris := hit.collider as RumbleProjectile
+		if debris and not debris.armed and projectiles.has(debris.projectile_id) and not debris.kind in Catalog.OBJECTIVE_ITEMS:
+			_remove_shot(debris)
+			continue
+		var prop := _pickup_for(hit.collider)
+		if not prop or not prop.available or _reserved_tool(prop) or prop.kind in Catalog.OBJECTIVE_ITEMS:
+			continue
+		if prop.wind_owner and not prop._wind_hits.has(arena.focus.boss_body.get_instance_id()):
+			var speed := prop.linear_velocity.length()
+			if speed >= 3:
+				_hit_focus_boss(arena.focus.boss_body,prop.wind_owner,clampf(speed*2.6,8,55))
+				if arena.focus.hp <= 0:
+					return
+		if prop.holder_id:
+			_release_hold(prop.holder_id,false)
+		_broadcast("combat_event",["desk_scatter",0,0,prop.position,prop.kind])
+		prop.set_available(false)
+		_settle_supported_props(prop)
+		if prop.dynamic_drop:
+			_remove_drop(prop.pickup_id)
+		else:
+			pickup_returns[prop.pickup_id] = _now()+18.0
+
+
+func _focus_blast(at: Vector3, owner_id: int, radius: float, damage: float) -> void:
+	if not arena.focus or not arena.focus.boss_body:
+		return
+	var center := arena.focus.subject
+	if arena.focus.mode != arena.focus.TANK:
+		center.y += 2.1 if arena.focus.mode == arena.focus.STROBE else 1.3
+	var scale_factor := 1.0-smoothstep(2.0,radius,at.distance_to(center))
+	if scale_factor > 0 and _line_clear(at,center):
+		_hit_focus_boss(arena.focus.boss_body,owner_id,damage*scale_factor)
+
+
+func _hit_focus_boss(collider: Object, owner_id: int, damage: float) -> bool:
+	if not collider or not arena.focus or collider != arena.focus.boss_body or not multiplayer.is_server():
+		return false
+	if phase not in ["running","overtime"] or arena.focus.hp <= 0 or not arena.focus.boss_body.collision_layer or not actors.has(owner_id):
+		return false
+	arena.focus.hp = maxf(0,arena.focus.hp-damage)
+	if arena.focus.hp == 0:
+		arena.focus.refresh()
+		_award_kills(owner_id,3)
+		_broadcast("announce",["%s defeated %s  /  +3 KILLS" % [actors[owner_id].nickname,arena.focus.TITLES[arena.focus.mode]],"ko"])
+		_check_overtime_lead()
+	return true
 
 
 func _restore_focus_desks() -> void:
@@ -3006,6 +3080,9 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 		crane.strike(clampf(shot.damage,4,35))
 		shot.armed = false
 		return
+	if not shot.is_office_rocket() and _hit_focus_boss(collider,shot.owner_id,shot.damage):
+		shot.armed = false
+		return
 	if shot.is_office_rocket():
 		if crane and collider.has_meta("salvage_crane"):
 			crane.strike(120)
@@ -3079,6 +3156,7 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 
 
 func _detonate_memo(shot: RumbleProjectile, at: Vector3, shielded_id: int = 0, penetration: float = 0.0) -> void:
+	_focus_blast(at,shot.owner_id,RPG_BLAST_RADIUS,RPG_BLAST_DAMAGE)
 	if crane:
 		var distance := at.distance_to(SalvageCrane.BASE + Vector3.UP*1.6)
 		if distance < RPG_BLAST_RADIUS:
@@ -3239,11 +3317,7 @@ func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3
 		_release_hold(target.actor_id)
 		charge_starts.erase(target.actor_id)
 		if actors.has(attacker):
-			actors[attacker].score += 1
-			var attacker_streak := _get_killstreak(attacker)
-			attacker_streak["kills"] = int(attacker_streak.get("kills", 0)) + 1
-			killstreaks[attacker] = attacker_streak
-			_grant_killstreak(attacker)
+			_award_kills(attacker,1)
 			_broadcast("announce", ["%s  >  %s" % [actors[attacker].nickname, target.nickname], "ko"])
 			if attacker != target.actor_id and uses_alt(attacker, "smoke_break") and randf() < vape_drop_chance:
 				_drop_vape(target)
@@ -3256,6 +3330,16 @@ func _check_overtime_lead() -> void:
 		var entries := standings()
 		if entries.size() < 2 or entries[0].score > entries[1].score:
 			_finish_round()
+
+
+func _award_kills(id: int, count: int) -> void:
+	actors[id].score += count
+	# Process every threshold crossed by a three-kill award.
+	for i in count:
+		var streak := _get_killstreak(id)
+		streak.kills += 1
+		killstreaks[id] = streak
+		_grant_killstreak(id)
 
 
 func _charge_fraction(start: float) -> float:
@@ -3410,6 +3494,7 @@ func _detonate_plane(id: int) -> void:
 	if not plane:
 		return
 	var at := plane.global_position
+	_focus_blast(at,id,PLANE_BLAST_RADIUS,PLANE_BLAST_DAMAGE)
 	_broadcast("combat_event", ["burst", id, 0, at, "plane_grenade"])
 	for target: RumbleActor in actors.values():
 		if target.actor_id == id or not _can_damage(target, id):
@@ -3482,10 +3567,6 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 	if not component_id.is_empty() and Catalog.kinds().has(weapon):
 		material = str(Catalog.component(weapon, component_id).get("material", material))
 	match kind:
-		"harpoon":
-			if actor and arena.focus:
-				arena.focus.show_shot(actor.interaction_eye(), at)
-				audio.play_launch(actor.position, "metal", 0.5)
 		"desk_blast":
 			effects.burst(at, Color("e8ae68"), 1.3)
 			audio.play_impact("wood", at, 0.9)
@@ -3884,8 +3965,6 @@ func _update_local_ui(delta: float) -> void:
 			"locked": prompt = "CRANE LOCKED / KEY AT DISPATCH"
 			"exit": prompt = "MOVE: SWING / EXTEND   %s: MAGNET   %s: EXIT   %d HP" % [attack_binding,interact_key,ceili(crane.hp)]
 	ui.update_killstreaks(available_tiers, active_tiers, next_tier)
-	if arena.focus and arena.focus.at_launcher(actor.position):
-		prompt = "%s  FIRE ISLAND HARPOON" % attack_binding
 	if OS.has_feature("web") and not touch and not menu.is_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		prompt = "CLICK TO LOOK AROUND"
 	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,

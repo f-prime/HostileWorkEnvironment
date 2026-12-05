@@ -9,7 +9,8 @@ const KINDS := ["chair", "keyboard", "monitor", "cushion", "extinguisher", "copi
 	"shrub", "fence_board", "garden_rock", "helicopter_key", "cuck_chair", "helicopter_wreck", "rpg", "chainsaw", "felled_tree", "leaf_blower",
 	"bookcase", "cubicle_panel", "cubicle_return", "accounts_panel", "stall_partition", "stall_door", "reception_counter", "cafe_counter", "washstand", "mirror",
 	"poster", "chart", "locker", "bench", "strip_light", "outlet", "ceiling_light", "apple", "sandwich", "rotten_banana", "smoke_grenade", "explosive_grenade",
-	"yard_tire", "yard_wheel", "yard_car", "yard_wagon", "yard_beams", "yard_heap", "keycap", "vape_pen"]
+	"yard_tire", "yard_wheel", "yard_car", "yard_wagon", "yard_beams", "yard_heap", "keycap", "vape_pen",
+	"skull","bone","boxing_glove","boxing_shoe","record","tambourine","dive_mask","swim_fin"]
 const DESK_GRENADES := ["smoke_grenade", "explosive_grenade"]
 const DESK_GRENADE_FUSE := 0.9
 const MOUNTED := ["mirror", "poster", "chart", "strip_light", "outlet", "ceiling_light"]
@@ -449,6 +450,49 @@ static func _build_recipe(kind: String) -> Dictionary:
 	var material := "plastic"
 	var parts: Array = []
 	match kind:
+		"skull":
+			var ivory := Color("e8dab9")
+			var geometry := [_s("Cranium",Vector3.UP*0.18,Vector3(0.29,0.31,0.27),ivory),
+				_b("Jaw",Vector3(0,0.058,-0.055),Vector3(0.18,0.10,0.16),ivory)]
+			for side: int in [-1,1]:
+				geometry.append(_s("Socket",Vector3(side*0.063,0.165,-0.12),Vector3(0.076,0.082,0.044),DARK))
+			return _finish("Skull",ivory,"ceramic",[_part("skull","Skull","ceramic",2.6,geometry)])
+		"bone":
+			var ivory := Color("dbcaa6")
+			var geometry := [_c("Shaft",Vector3.UP*0.055,0.035,0.38,ivory,-1,Vector3.FORWARD*PI/2)]
+			for side: int in [-1,1]:
+				for tip: int in [-1,1]:
+					geometry.append(_s("Knuckle",Vector3(side*0.18,0.06,tip*0.034),Vector3(0.12,0.11,0.098),ivory))
+			return _finish("Bone",ivory,"ceramic",[_part("bone","Bone","ceramic",1.5,geometry)])
+		"boxing_glove":
+			return _finish("Boxing Glove",Color.CRIMSON,"fabric",[_part("glove","Boxing Glove","fabric",1.1,[
+				_s("Knuckles",Vector3(0,0.10,-0.04),Vector3(0.23,0.2,0.26),Color.CRIMSON),
+				_s("Thumb",Vector3(0.095,0.08,0.02),Vector3(0.105,0.11,0.16),Color.CRIMSON),
+				_b("Wrist wrap",Vector3(0,0.07,0.12),Vector3(0.18,0.13,0.10),PAPER)])])
+		"boxing_shoe":
+			return _finish("Boxing Boot",Color.NAVY_BLUE,"fabric",[_part("boot","Boxing Boot","fabric",1.2,[
+				_b("Sole",Vector3.UP*0.02,Vector3(0.14,0.04,0.32),PAPER),
+				_s("Toe",Vector3(0,0.08,-0.04),Vector3(0.15,0.15,0.25),Color.NAVY_BLUE),
+				_b("High top",Vector3(0,0.15,0.078),Vector3(0.13,0.24,0.13),Color.NAVY_BLUE),
+				_b("Laces",Vector3(0,0.15,0.01),Vector3(0.075,0.14,0.02),PAPER)])])
+		"record":
+			return _finish("Disco Record",DARK,"plastic",[_part("disc","Disco Record","plastic",0.45,[
+				_c("Vinyl",Vector3.UP*0.01,0.19,0.02,DARK),
+				_c("Label",Vector3.UP*0.022,0.068,0.006,Color.HOT_PINK)])])
+		"tambourine":
+			var geometry := [_torus("Frame",Vector3.UP*0.043,Vector3(0.36,0.08,0.36),AMBER)]
+			for i in 4:
+				geometry.append(_c("Jingle",Vector3(0.167,0.046,0).rotated(Vector3.UP,i*TAU/4),0.047,0.014,STEEL))
+			return _finish("Tambourine",AMBER,"metal",[_part("frame","Tambourine","metal",0.8,geometry)])
+		"dive_mask":
+			return _finish("Diving Mask",GLASS,"rubber",[_part("mask","Diving Mask","rubber",0.7,[
+				_torus("Strap",Vector3.UP*0.064,Vector3(0.23,0.05,0.22),DARK),
+				_b("Seal",Vector3(0,0.064,-0.10),Vector3(0.24,0.12,0.045),DARK),
+				_b("Lens",Vector3(0,0.064,-0.129),Vector3(0.205,0.084,0.016),Color.TURQUOISE)])])
+		"swim_fin":
+			return _finish("Swim Fin",Color.TEAL,"rubber",[_part("fin","Swim Fin","rubber",0.9,[
+				_b("Blade",Vector3(0,0.022,-0.09),Vector3(0.20,0.044,0.30),Color.TEAL),
+				_s("Foot pocket",Vector3(0,0.055,0.09),Vector3(0.13,0.11,0.22),DARK)])])
 		"vape_pen":
 			# Smoke Break drop: a slim pen with a glowing tip.
 			return _finish("Vape Pen", DARK, "plastic", [_part("pen", "Vape Pen", "plastic", 0.05, [
