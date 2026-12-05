@@ -54,6 +54,13 @@ func run() -> void:
 	actor.set_pose(focus.center((focus.index_at(spawn)+1)%64),0,0)
 	focus.move_hazard(game,0.016)
 	check(actor.health == 0,"Other color is lethal")
+	var hot: int = focus.index_at(actor.position)
+	for x: float in [-1.99,1.99]:
+		for z: float in [-1.99,1.99]:
+			actor.reset_at(focus.center(hot)+Vector3(x,0,z))
+			focus.move_hazard(game,0.016)
+			check(actor.health == 0,"All four fire corners are lethal")
+	check(focus.flames[hot].visible and focus.flames[hot].mesh.size == Vector3(4,3,4),"Flame footprint covers exactly one tile")
 	focus.apply([focus.TANK,27.0,Vector3(1,-0.35,2),0.5])
 	check(focus.water.visible and focus.tile_height(0) < -1.5,"Tank floods sunken floor")
 	var island: Vector3 = focus.safe_sites()[0] + Vector3.RIGHT
@@ -63,10 +70,10 @@ func run() -> void:
 	check(float(game.attack_ready.get(1,0)) > game._now(),"Island harpoon fires through combat input")
 	var pool: Vector3 = focus.center(0)
 	actor.set_pose(pool+Vector3.DOWN*1.6,0,0)
-	focus.subject = actor.position + Vector3.RIGHT*2
+	focus.subject = pool + Vector3(1.8,-0.55,0)
 	focus.step(game,0.05)
 	check(actor.swimming and actor._wish_velocity({"move":Vector2.UP}).length() < 2,"Swimmers move slowly")
-	check(focus.subject.x < pool.x+2,"Piranha pursues swimmer")
+	check(focus.subject.x < pool.x+1.8,"Piranha pursues swimmer")
 	focus.subject = pool
 	focus.move_hazard(game,0.016)
 	check(actor.health == 0,"Piranha contact is lethal")
@@ -75,9 +82,54 @@ func run() -> void:
 	focus.reset()
 	game._apply_snapshot(baseline,true)
 	check(saved == focus.capture() and focus.subjects[focus.TANK].visible,"Late join restores tank and piranha")
+	actor.reset_at(focus.center(1)+Vector3.DOWN*1.6)
+	focus.elapsed = 4
+	# From channel (0,2) to (1,0), the direct diagonal crosses dry (1,1).
+	focus.subject = focus.center(16)+Vector3.DOWN*0.55
+	for i in 240:
+		focus.move_hazard(game,1.0/60)
+		check(focus.tile_height(focus.index_at(focus.subject)) < -1,"Piranha stays in connected water")
+		if actor.health == 0:
+			break
+	check(actor.health == 0,"Piranha reaches swimmer around dry island")
+	var rival = game._spawn_actor(2,"Second panelist",false)
+	actor.reset_at(focus.center(2)+Vector3.DOWN*1.6)
+	rival.reset_at(focus.center(7)+Vector3.DOWN*1.6)
+	var fork: Vector3 = focus.center(3)+Vector3.DOWN*0.55
+	focus.subject = fork
+	focus.move_hazard(game,0.1)
+	check(focus.subject.x < fork.x,"Fish selects nearer swimmer over farther swimmer")
+	actor.reset_at(focus.center(2))
+	focus.subject = fork
+	focus.move_hazard(game,0.1)
+	check(focus.subject.x > fork.x,"Fish switches target when nearer player leaves water")
+	rival.reset_at(Vector3(-8,0,8))
+	actor.reset_at(Vector3(5,0.1,7))
+	var before: Vector3 = actor.position
+	var chair = game.pickups[3]
+	chair.holder_id = 1
+	var shot = game._spawn_shot(100,1,"chair","base",0,Transform3D(Basis.IDENTITY,Vector3.UP*2),Vector3.RIGHT*8)
+	var desk = game.pickups[0]
+	desk.position += Vector3.RIGHT*3
 	focus.elapsed = 29.99
 	focus.step(game,0.02)
-	check(focus.mode != focus.TANK and not focus.water.visible and focus.tile_height(0) == 0,"Boundary clears water and restores floor")
+	check(focus.mode == focus.WHITE and not focus.water and focus.subjects.is_empty() and focus.tile_height(0) == 0,"Boundary unloads tank")
+	check(actor.position == before and chair.holder_id == 1 and not actor.at_workstation,"Intermission preserves position and carried chair")
+	check(not game.pickups[focus.extra_supplies[0]].available,"Only desk sets return")
+	check(desk.position.is_equal_approx(desk.home_position),"Displaced desk returns to the circle")
+	check(game.projectiles[100] == shot and shot.velocity.x == 8,"Thrown furniture stays in flight")
+	game._damage(actor,-99,5.0,Vector3.ZERO,"chair")
+	check(actor.health == 95 and game.phase == "running","White interval keeps combat live")
+	focus.step(game,9.9)
+	var white_state: Array = game._snapshot().focus
+	focus.reset()
+	focus.apply(white_state)
+	check(focus.mode == focus.WHITE and focus.signs[0].text.ends_with("1"),"Late join sees the remaining white countdown")
+	focus.step(game,0.11)
+	check(focus.mode >= 0 and actor.position == before,"Next scenario starts without moving the player")
+	chair.holder_id = 0
+	game.set_physics_process(false)
+	game.set_process(false)
 	for id: int in [focus.HELL,focus.BOXING,focus.STROBE]:
 		focus.apply([id,PI*2 + PI/12,Vector3.ZERO,0.0])
 		var at := Vector3.ZERO
@@ -86,12 +138,16 @@ func run() -> void:
 			at = focus.subject
 		elif id == focus.BOXING:
 			check(focus.tile_height(27) > 0.7 and focus.ring.visible,"Ring rises above the floor")
-			actor.reset_at(Vector3.UP*0.8)
+			actor.reset_at(Vector3(1.55,0.8,0))
+			await physics_frame
+			await physics_frame
 			focus.elapsed = 2*PI
 			focus.move_hazard(game,0.016)
-			check(actor.health > 0,"Boxer contact between punches is safe")
-			focus.elapsed += PI/12
+			check(actor.health > 0,"Nearby player outside the boxer mesh survives")
+			at = Vector3.UP*0.8
 		actor.reset_at(at)
+		await physics_frame
+		await physics_frame
 		focus.move_hazard(game,0.016)
 		check(actor.health == 0,"Lethal contact with %s" % focus.TITLES[id])
 	game._switch_arena("office")

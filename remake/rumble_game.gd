@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 39
+const PROTOCOL := 40
 const RIFLE_RECOVERY := 0.16
 const SalvageCrane = preload("res://remake/salvage_crane.gd")
 var crane: SalvageCrane
@@ -2605,7 +2605,50 @@ func _settle_supported_props(support: RumblePickup) -> void:
 		child.support_id = -1
 
 
-func _restore_supply(prop: RumblePickup, force: bool = false) -> bool:
+func _focus_supplies(white: bool) -> void:
+	# Only map-authored furniture belongs to the set. Never recall a player's
+	# weapon, a moving throw, a dynamic drop, or a projectile during live play.
+	arena.focus.pending_desks.clear()
+	for index in arena.pickup_spawns.size():
+		var prop: RumblePickup = pickups[index]
+		if prop.holder_id != 0 or prop.wind_owner != 0:
+			continue
+		if index in arena.focus.extra_supplies:
+			if white:
+				prop.set_available(false)
+			elif not prop.available:
+				pickup_returns[index] = _now()
+		elif white:
+			arena.focus.pending_desks.append(index)
+	if white:
+		_restore_focus_desks()
+
+
+func _restore_focus_desks() -> void:
+	var pending := arena.focus.pending_desks
+	for index: int in pending.duplicate():
+		var prop: RumblePickup = pickups[index]
+		if prop.holder_id != 0 or prop.wind_owner != 0:
+			pending.erase(index)
+			continue
+		var support: int = prop.get_meta("home_support",-1)
+		if support >= 0:
+			if pending.has(support):
+				continue
+			var desk: RumblePickup = pickups[support]
+			if desk.holder_id != 0 or desk.wind_owner != 0 or desk.position.distance_to(desk.home_position) > 0.5:
+				pending.erase(index)
+				continue
+		# If someone is standing in the original desk space, wait rather than
+		# materializing a desk through their ragdoll or carried shield.
+		if _restore_supply(prop,true,2 | RumblePickup.HELD_SHIELD_LAYER):
+			pending.erase(index)
+			pickup_returns.erase(index)
+
+
+func _restore_supply(prop: RumblePickup, force: bool = false, clearance_mask := 0) -> bool:
+	if not force and arena.focus and arena.focus.mode == arena.focus.WHITE and prop.pickup_id in arena.focus.extra_supplies:
+		return true
 	if not force and (prop.available or prop.holder_id != 0):
 		return true
 	var pose: Transform3D = prop.get_meta("home_pose", Transform3D(Basis.IDENTITY, prop.home_position))
@@ -2613,9 +2656,9 @@ func _restore_supply(prop: RumblePickup, force: bool = false) -> bool:
 		pose.origin.x += randf_range(-0.11, 0.11)
 		pose.origin.z += randf_range(-0.07, 0.07)
 	var parts := prop.remaining_parts if prop.dynamic_drop else Catalog.component_ids(prop.kind)
-	if not force:
+	if not force or clearance_mask:
 		var query := PhysicsShapeQueryParameters3D.new()
-		query.collision_mask = 15
+		query.collision_mask = clearance_mask if clearance_mask else 15
 		query.exclude = _pickup_rids(prop)
 		for item: Dictionary in Catalog.physics_shapes(prop.kind, parts):
 			query.shape = item.shape

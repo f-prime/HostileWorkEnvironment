@@ -10,7 +10,7 @@ Aim at a book spine and press **Interact** (E by default) to pull out that book.
 Aim at the shelf frame to carry and throw the case with its remaining books.
 Cubicle panels, stall doors and partitions, counters, framed charts,
 outlets, mirrors, and light fixtures use the same grab and throw controls.
-Clients and dedicated servers must use the same protocol; the current protocol is 39.
+Clients and dedicated servers must use the same protocol; the current protocol is 40.
 
 Both floors use the ground-floor **02 / Accounts** workstation as their visual reference.
 [Tour the cubicles, conference room, café, washroom, lounge, and Design office](docs/office-art/arena-tour.jpg).
@@ -42,7 +42,7 @@ On a phone, turn it sideways for more room. Use the left **Move** stick to walk 
 
 [Doris's Junk Yard](docs/office-art/doris-junkyard.jpg) is available in the map vote. Start a dedicated server there with `godot --headless --path . -- --dedicated-server --junkyard`. When Doris calls for the crane key, head to the dispatch trailer.
 
-Vote for **Focus Group** or start there with `godot --headless --path . -- --dedicated-server --focus-group`. After the desk briefing, the room changes every 30 seconds. In the tank, stand beside an island launcher and press Attack to fire a harpoon. In the color test, reach a tile matching the word on the walls before the countdown ends. Reduced Flashes keeps the mirror-ball scene steadily lit.
+Vote for **Focus Group** or start there with `godot --headless --path . -- --dedicated-server --focus-group`. Each 30-second scenario is followed by 10 seconds of live fighting in the white desk room. Players keep their positions and weapons. In the tank, use an island launcher to fire a harpoon and avoid the piranha in the water channels. In the color test, reach the named color before the other tiles ignite. Any contact with the boxer is lethal. Reduced Flashes keeps the mirror-ball scene steadily lit.
 
 Select **Join game** on the [title screen](docs/office-art/title-screen.jpg) to connect to the public server. To join a different dedicated server, use `--join` as shown below.
 
