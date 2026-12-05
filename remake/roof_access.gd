@@ -52,6 +52,7 @@ var breached := PackedInt32Array()
 var _door: Node3D
 var _return: Node3D
 var _helicopter: StaticBody3D
+var _flight_contact := KinematicCollision3D.new()
 var _rotor: Node3D
 var _tail_rotor: Node3D
 
@@ -152,22 +153,22 @@ func _step_flight(delta: float, command: Dictionary) -> void:
 	tilt = tilt.lerp(bank, control_weight)
 	var attitude := _attitude()
 	var cruise := Basis(Vector3.UP, flight_yaw) * cyclic * FLIGHT_SPEED if airborne else Vector3.ZERO
-	airspeed.x = lerpf(airspeed.x, cruise.x, 1.0 - exp(-5.5 * delta))
-	airspeed.z = lerpf(airspeed.z, cruise.z, 1.0 - exp(-5.5 * delta))
+	var horizontal_weight := 1.0 - exp(-5.5 * delta)
+	airspeed.x = lerpf(airspeed.x, cruise.x, horizontal_weight)
+	airspeed.z = lerpf(airspeed.z, cruise.z, horizontal_weight)
 	var vertical_speed := collective * CLIMB_SPEED * lift - (1.0 - lift) * 2.0
 	airspeed.y = lerpf(airspeed.y, vertical_speed, 1.0 - exp(-2.3 * delta))
 	var motion := airspeed * delta
 	if grounded and motion.y <= 0.0:
 		motion.y = minf(motion.y, -0.02)
-	var contact := KinematicCollision3D.new()
-	if _helicopter.test_move(Transform3D(attitude, flight_at), motion, contact):
-		var normal := contact.get_normal()
-		flight_at += contact.get_travel()
-		if -airspeed.dot(normal) > 6.5 or (normal.y > 0.7 and airspeed.length() > 9.5):
-			_destroy(0, "crash")
-			return
+	if _helicopter.test_move(Transform3D(attitude, flight_at), motion, _flight_contact):
+		var normal := _flight_contact.get_normal()
+		flight_at += _flight_contact.get_travel()
 		grounded = normal.y > 0.7
-		airspeed = airspeed.slide(normal) * (0.65 if grounded else 0.9)
+		# Remove only the velocity into the surface, so the aircraft can still
+		# climb away from a wall or clear a contact reported during recovery.
+		airspeed -= normal * minf(0.0, airspeed.dot(normal))
+		airspeed *= 0.65 if grounded else 0.9
 		if grounded:
 			tilt = tilt.move_toward(Vector2.ZERO, delta)
 	else:
@@ -350,19 +351,16 @@ func hit_helicopter(shot: RumbleProjectile, collider: Object) -> bool:
 	health = maxf(0.0, health - (HELICOPTER_HEALTH if shot.kind == "cuck_chair" else shot.damage))
 	game._broadcast("combat_event", ["impact", shot.owner_id, 0, _helicopter.position + Vector3.UP, shot.kind, shot.component_id])
 	if health <= 0.0:
-		_destroy(shot.owner_id, shot.kind)
+		_destroy(shot.owner_id)
 	return true
 
 
-func _destroy(owner_id: int, cause: String) -> void:
+func _destroy(owner_id: int) -> void:
 	health = 0.0
-	if lift > 0.05 or cause == "crash":
+	if lift > 0.05:
 		_scatter_wreck(flight_at)
-	var victim: RumbleActor = game.actors.get(pilot)
-	dismount(cause != "crash")
+	dismount(true)
 	_sync_art()
-	if cause == "crash" and is_instance_valid(victim):
-		game._damage(victim, owner_id, victim.health, Vector3.UP * 10.0, cause)
 	game._broadcast("combat_event", ["missile_blast", owner_id, 0, flight_at + Vector3.UP, ""])
 	game._broadcast("announce", ["Helicopter destroyed for the rest of the round.", "info"])
 
@@ -436,8 +434,12 @@ func _sync_art() -> void:
 		_door.scale = Vector3.ONE * float(site.scale)
 	_return.visible = opened
 	_helicopter.visible = health > 0.0 and not _local_seated
-	_helicopter.transform = Transform3D(_attitude(), flight_at)
-	_helicopter.collision_layer = HELICOPTER_LAYER if health > 0.0 else 0
+	var pose := Transform3D(_attitude(), flight_at)
+	if _helicopter.transform != pose:
+		_helicopter.transform = pose
+	var layer := HELICOPTER_LAYER if health > 0.0 else 0
+	if _helicopter.collision_layer != layer:
+		_helicopter.collision_layer = layer
 
 
 func _sight_origin(origin: Vector3, hull_heading: Basis, yaw: float, pitch: float) -> Vector3:

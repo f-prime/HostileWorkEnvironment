@@ -97,6 +97,8 @@ After one minute of combat with players in the round, everyone sees **ROOF ACCES
 
 Bring the key to the rooftop gunship and interact to take the pilot’s seat. **WASD** (left stick on controller) moves relative to where you’re looking, with a short delay when changing direction. Hold **Space to climb** or **Ctrl to descend** (**A / B** on controller). Release the controls to brake and hover. Aim with the mouse or right stick; the sight stays level when the helicopter banks, and looking down moves the view past the dashboard. **Left click** fires the left pod and **right click** fires the right pod (right and left triggers on controller). Each pod reloads independently in 3.2 seconds. The bottom-left HUD shows the airframe’s **250 HP** while you’re piloting and switches back to your player HP on exit. Land before exiting.
 
+The helicopter can bump into walls and land hard without taking damage. Only thrown objects damage it. Missiles open holes in office walls, the roof, and the slab between the two stories. A floor panel can be hit from above or below; once it’s gone, players and loose objects can pass through the opening until the next round.
+
 [In-game cockpit view](docs/office-art/gunship-cockpit.jpg)
 
 Jump off the roof to fight in the grounds, then return through the **Main Entrance** and reception lobby stairs.
@@ -216,9 +218,9 @@ Turn on **Edit Walls & Rails** in the plan to select walls, rails, and mezzanine
 
 Loose furnishings use compound rigid-body collision; toilet lids, fridge doors, cabinet doors, and copier lids have limited hinges, desk drawers have limited sliders, and chair bases swivel on vertical hinges. Missiles can remove authored exterior wall sections; floors, stairs, and interior structures remain fixed. Physical collisions can move bodies; ordinary furniture contacts do not automatically cause health damage.
 
-The limits are 64 flying/debris pieces and 32 runtime pickup assemblies, including held starters and space reserved for roof objectives and crash wreckage. Ordinary runtime pickups expire only when unheld, sleeping, and past their 60-second deadline. Originals restock only when unavailable, at a clear home pose; blocked returns retry after two seconds. Global restocks skip existing active assemblies rather than repairing them.
+The limits are 64 flying/debris pieces and 32 runtime pickup assemblies, including held starters and space reserved for roof objectives and helicopter wreckage. Ordinary runtime pickups expire only when unheld, sleeping, and past their 60-second deadline. Originals restock only when unavailable, at a clear home pose; blocked returns retry after two seconds. Global restocks skip existing active assemblies rather than repairing them.
 
-Protocol 36 requires matching client and server builds. The local camera predicts ground movement, air strafing, and jumps between server updates. A ready throw shows the component leaving the hand immediately; the server confirms the release and decides impacts and damage. Other players and furniture use interpolated physical replicas.
+Protocol 37 requires matching client and server builds. The local camera predicts ground movement, air strafing, and jumps between server updates. A ready throw shows the component leaving the hand immediately; the server confirms the release and decides impacts and damage. Other players and furniture use interpolated physical replicas.
 
 To measure the controls locally, run `godot --headless --path . --script tests/physics_integration.gd -- --controls-bench`. The eight-actor fixture reports sprint stopping distance, strafe-jump height, frame intervals, and sampled physics times with debris in the lane. For networked throw handoff, `python tools/run_remake_dedicated.py --clients 8 --impaired` adds roughly 80 ms round-trip latency and 2% packet loss.
 

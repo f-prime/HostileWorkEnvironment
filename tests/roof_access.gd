@@ -276,7 +276,13 @@ func _run() -> void:
 	check(pod_reload.x > 0.0 and pod_reload.y == 0.0 and is_equal_approx(game.roof.missile_ready.x, captured_at + pod_reload.x),
 		"Snapshots preserve each pod's remaining reload independently")
 
+	var opened_floors := await _test_floor_breaches()
 	var heli: StaticBody3D = game.roof.get_node("Helicopter")
+	game.projectile_serial += 1
+	var incoming := game._spawn_shot(game.projectile_serial, 2, "rpg", "memo", 0.0,
+		Transform3D(Basis.IDENTITY, heli.position + Vector3.LEFT * 3.2 + Vector3.UP), Vector3.RIGHT * 48.0)
+	game._shot_contact(incoming, heli, heli.position + Vector3.LEFT * 2.2 + Vector3.UP, Vector3.LEFT)
+	check(game.roof.health == Roof.HELICOPTER_HEALTH and player.health == 63.0, "A missile impact does not damage the helicopter or its pilot")
 	game.projectile_serial += 1
 	game._spawn_shot(game.projectile_serial, 2, "fence_board", "board", 0.0,
 		Transform3D(Basis.IDENTITY, heli.position + Vector3(-3.2, 1, 0)), Vector3(27, 0, 0))
@@ -306,7 +312,7 @@ func _run() -> void:
 	for prop: RumblePickup in game.pickups.values():
 		if prop.kind == "helicopter_wreck":
 			wreckage[prop.remaining_parts[0]] = prop
-	check(wreckage.size() == 3, "An airborne crash scatters three unique throwable pieces")
+	check(wreckage.size() == 3, "Destroying an airborne helicopter scatters three unique throwable pieces")
 	for prop: RumblePickup in wreckage.values():
 		check(prop.available and prop.dynamic_drop and prop.ammo == 1, "Wreck is a one-throw physical pickup")
 	game.roof.step(5.0)
@@ -316,6 +322,14 @@ func _run() -> void:
 		"Join baseline includes rotorcraft destruction, open access and the exact breach")
 
 	game._begin_round()
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+	for floor_panel: StaticBody3D in opened_floors:
+		check(floor_panel.visible and floor_panel.collision_layer == 1, "Round reset restores the floor panel and collider")
+		if DisplayServer.get_name() != "headless":
+			for art: Array in game.arena._panel_art[int(floor_panel.get_meta("exterior_panel"))]:
+				var batch: MultiMesh = game.arena._panel_batches[art[0]]
+				check(batch.get_instance_transform(art[1]).is_equal_approx(art[2]), "Round reset restores the floor and its coverings in the render batch")
 	check(game.roof.door_index == -1 and game.roof.items.is_empty() and not game.roof.unlocked and heli.visible and panel.visible and tile.visible and tile.collision_layer == 1,
 		"Next round resets roof objectives, helicopter, and exterior")
 	game.roof.reveal()
@@ -342,10 +356,94 @@ func _run() -> void:
 	game.roof.grounded = false
 	for tick in 16:
 		game.roof.step(1.0/60)
-	check(player.health == 0 and game.roof.health == 0 and game.roof.pilot == 0, "High-speed roof impact kills the pilot")
+	check(game.roof.grounded and player.health == 47.0 and game.roof.health == Roof.HELICOPTER_HEALTH and game.roof.pilot == 1,
+		"A hard landing stops descent without hurting the airframe or pilot")
+	game.roof.flight_at = Vector3(-31, 0, 2)
+	game.roof.airspeed = Vector3.RIGHT * 16.0
+	game.roof.grounded = false
+	for tick in 60:
+		game.roof.step(1.0/60, {"move": Vector2.RIGHT})
+	check(game.roof.flight_at.x < -26.0 and absf(game.roof.airspeed.x) < 0.05 and player.health == 47.0 and game.roof.health == Roof.HELICOPTER_HEALTH,
+		"Flying into the building stops the helicopter without hurting it or the pilot")
+	game.roof.flight_at = Roof.PAD
+	game.roof.airspeed = Vector3.ZERO
+	game.roof.lift = 0.0
+	game.roof.grounded = true
+	game.roof.tilt = Vector2.ZERO
+	game.roof.collective = 0.0
+	for tick in 150:
+		game.roof.step(1.0/60, {"jump": true, "move": Vector2.RIGHT})
+	check(game.roof.flight_at.y > Roof.PAD.y + 1.0 and game.roof.flight_at.x > Roof.PAD.x + 2.0 and player.health == 47.0 and game.roof.health == Roof.HELICOPTER_HEALTH,
+		"Holding climb and strafe from the pad takes off safely")
 	check(game.arena.roof_door_sites[game.roof.door_index].surface != first_surface and game.roof.key_home != first_key_home,
 		"Consecutive rounds change both the door's surface type and the key's location")
 	_finish()
+
+
+func _test_floor_breaches() -> Array[StaticBody3D]:
+	var opened: Array[StaticBody3D] = []
+	var space := game.get_world_3d().direct_space_state
+	var original_flight := game.roof.flight_at
+	for direction: Vector3 in [Vector3.DOWN, Vector3.UP]:
+		var x := 1.0 if direction.y < 0.0 else -2.5
+		var center := Vector3(x, RumbleArena.SECOND_FLOOR_Y - 0.12, -5.0)
+		var probe := PhysicsRayQueryParameters3D.create(center - direction, center + direction, 1)
+		var slab: StaticBody3D = space.intersect_ray(probe).get("collider")
+		check(slab in game.arena.floor_panels, "The floor above and ceiling below are both missile targets")
+		if slab not in game.arena.floor_panels:
+			continue
+		if direction.y < 0.0:
+			game.roof.flight_at = Vector3(x, 11.5, 1.0)
+			game.roof.airspeed = Vector3.ZERO
+			game.roof.tilt = Vector2.ZERO
+			game.roof.collective = 0.0
+			game.roof.missile_ready = Vector2.ZERO
+			var roof_panel := game.arena.roof_panels[25]
+			game.perform_action(1, "roof_fire", {"yaw": 0.0, "pitch": -1.45, "pod": Roof.MissilePod.LEFT})
+			await _wait_for_breach(roof_panel)
+			check(not roof_panel.visible, "The gunship opens the roof above the target floor")
+			game.perform_action(1, "roof_fire", {"yaw": 0.0, "pitch": -1.45, "pod": Roof.MissilePod.RIGHT})
+		else:
+			game.projectile_serial += 1
+			game._spawn_shot(game.projectile_serial, 1, "rpg", "memo", 0.0,
+				Transform3D(Basis.looking_at(direction, Vector3.RIGHT), probe.from), direction * 48.0)
+		await _wait_for_breach(slab)
+		check(not slab.visible and slab.collision_layer == 0 and space.intersect_ray(probe).is_empty(),
+			"A missile opens an unobstructed passage through the slab from either side")
+		if DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			var slots: Array = game.arena._panel_art[int(slab.get_meta("exterior_panel"))]
+			check(slots.size() > 1, "The selected floor slab owns its floor covering")
+			for art: Array in slots:
+				var batch: MultiMesh = game.arena._panel_batches[art[0]]
+				check(batch.get_instance_transform(art[1]).basis == Basis.from_scale(Vector3.ZERO), "The slab and its covering disappear together")
+		opened.append(slab)
+		var side := Vector3(5.0 if x > 0.0 else -5.0, 0.0, 0.0)
+		var neighbor := PhysicsRayQueryParameters3D.create(probe.from + side, probe.to + side, 1)
+		check(space.intersect_ray(neighbor).get("collider") in game.arena.floor_panels, "Neighboring panels stay intact")
+		check(game.roof.capture(game._now()).breached.has(slab.get_meta("exterior_panel")), "Floor holes are shared with joining players")
+		opponent.reset_at(Vector3(x, 0.1 if direction.y > 0.0 else RumbleArena.SECOND_FLOOR_Y + 0.15, center.z))
+		if direction.y > 0.0:
+			check(not opponent.test_motion(Vector3.UP * 4.1), "A player-sized body fits upward through the hole")
+		else:
+			opponent.simulation_enabled = true
+			for tick in 60:
+				await physics_frame
+				if opponent.position.y < RumbleArena.SECOND_FLOOR_Y - 0.5:
+					break
+			check(opponent.position.y < RumbleArena.SECOND_FLOOR_Y - 0.5,
+				"A player drops to the story below through the hole (feet: %s)" % opponent.position)
+			opponent.simulation_enabled = false
+	game.roof.flight_at = original_flight
+	game.roof.step(0.0)
+	return opened
+
+
+func _wait_for_breach(panel: StaticBody3D) -> void:
+	for tick in 30:
+		await physics_frame
+		if not panel.visible:
+			return
 
 
 func _fire_pod(button: MouseButton, pod: Roof.MissilePod) -> void:

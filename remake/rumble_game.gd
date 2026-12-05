@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 36
+const PROTOCOL := 37
 const RIFLE_RECOVERY := 0.16
 const SalvageCrane = preload("res://remake/salvage_crane.gd")
 var crane: SalvageCrane
@@ -2719,13 +2719,11 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 	if shot.is_office_rocket():
 		if crane and collider.has_meta("salvage_crane"):
 			crane.strike(120)
-		roof.hit_helicopter(shot, collider)
 		var origin := at + _normal * 0.08
 		if collider.has_meta("exterior_panel"):
 			var panel := int(collider.get_meta("exterior_panel"))
-			if panel not in roof.breached:
+			if arena.breach_panel(panel):
 				roof.breached.append(panel)
-				arena.set_breaches(roof.breached)
 				origin = at - _normal * 0.26
 		_detonate_memo(shot, origin)
 		return
@@ -2910,7 +2908,7 @@ func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3
 	if food_poison:
 		if phase not in ["running", "overtime"] or target.health <= 0.0:
 			return
-	elif weapon != "crash" and not _can_damage(target, attacker):
+	elif not _can_damage(target, attacker):
 		return
 	target.health = maxf(0.0, target.health - amount)
 	if food_poison and target.health > 0.0:

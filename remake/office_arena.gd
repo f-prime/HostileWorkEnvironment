@@ -10,6 +10,7 @@ const OFFICE_AIR := AABB(Vector3(-24.85, 0.04, -17.85), Vector3(49.7, 7.02, 35.7
 const HELIPAD_CENTER := Vector3(-19, ROOF_Y, 2)
 const ROOF_TILE := Vector3(5, 0.18, 6)
 var roof_panels: Array[StaticBody3D] = []
+var floor_panels: Array[StaticBody3D] = []
 const GROUNDS_Y := -2.7
 const SAW_SITE := Vector3(7, GROUNDS_Y + 0.20, 32)
 const BLOWER_SITE := Vector3(5.2, GROUNDS_Y + 0.2, 32)
@@ -64,6 +65,9 @@ var _nav_buckets_built := false
 var _stairs: Array[PackedInt64Array] = []
 var _materials: Dictionary[Color, StandardMaterial3D] = {}
 var _batches: Dictionary[Color, Array] = {}
+var _panel_art: Dictionary[int, Array] = {}
+var _panel_batches: Dictionary[Color, MultiMesh] = {}
+var _breached_panels: Dictionary[int, bool] = {}
 var _disco_material: ShaderMaterial
 var _workstation_environment: Environment
 var _workstation_fog: FogVolume
@@ -674,6 +678,10 @@ func _box(at: Vector3, size: Vector3, color: Color, solid: bool = false, tilt: f
 		return
 	if color == TILE_FLOOR and not solid and size.y < 0.05:
 		_tile_overlays.append(AABB(at - size * 0.5, size).grow(0.06))
+	if not floor_panels.is_empty() and not solid and size.y < 0.05 \
+			and is_zero_approx(tilt) and is_zero_approx(yaw) and absf(at.y - SECOND_FLOOR_Y) < 0.05:
+		_floor_panel_overlay(at, size, color)
+		return
 	if color.a > 0.0:
 		if not _batches.has(color):
 			_batches[color] = []
@@ -811,6 +819,7 @@ void fragment() {
 		instance.multimesh = multimesh
 		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(instance)
+		_panel_batches[color] = multimesh
 	_batches.clear()
 	# A single transparent batch supplies soft grounding without shadow maps.
 	# All planes sit above the highest carpet (0.029), never write depth, and
@@ -891,11 +900,6 @@ func _poster(at: Vector3, heading: String, subline: String, accent: Color = ORAN
 
 func _build_shell() -> void:
 	_box(Vector3(0, -0.12, 0), Vector3(50, 0.24, 36), FLOOR, true)
-	# Slab tops, ramp top and public upper feet all agree exactly at 3.6.
-	_box(Vector3(0, 3.48, -5), Vector3(50, 0.24, 26), FLOOR, true)
-	_box(Vector3(0, 3.48, 17.25), Vector3(50, 0.24, 1.5), FLOOR, true)
-	for segment in [Vector3(-18.75, 12.5, 0), Vector3(0, 19, 0), Vector3(18.75, 12.5, 0)]:
-		_box(Vector3(segment.x, 3.48, 12.25), Vector3(segment.y, 0.24, 8.5), FLOOR, true)
 	for y in [0.0, SECOND_FLOOR_Y]:
 		_facade(Vector3(-25, y, -18), Vector3(25, y, -18))
 		if y == 0.0:
@@ -906,9 +910,10 @@ func _build_shell() -> void:
 			_facade(Vector3(-25, y, 18), Vector3(25, y, 18))
 		_facade(Vector3(-25, y, -18), Vector3(-25, y, 18))
 		_facade(Vector3(25, y, -18), Vector3(25, y, 18))
-		_box(Vector3(0, y + 0.012, -8), Vector3(49, 0.012, 1.8), BAY_CARPET)
-		_box(Vector3(0, y + 0.02, -7.2), Vector3(49, 0.012, 0.1), ORANGE)
-		_box(Vector3(0, y + 0.012, 5.9), Vector3(24, 0.012, 1.1), BAY_CARPET)
+		if y == 0.0:
+			_box(Vector3(0, y + 0.012, -8), Vector3(49, 0.012, 1.8), BAY_CARPET)
+			_box(Vector3(0, y + 0.02, -7.2), Vector3(49, 0.012, 0.1), ORANGE)
+			_box(Vector3(0, y + 0.012, 5.9), Vector3(24, 0.012, 1.1), BAY_CARPET)
 	# Append after the facade so existing wall IDs remain stable in snapshots.
 	for z in 6:
 		for x in 10:
@@ -927,6 +932,60 @@ func _build_shell() -> void:
 			panel.add_child(collision)
 			_facade_trim(panel, Vector3.ZERO, ROOF_TILE, CEILING)
 			_facade_trim(panel, Vector3.UP*0.094, Vector3(5,0.008,6), Yard.FELT)
+	# Keep facade and roof IDs stable, and preserve the existing stair openings.
+	for section: Rect2 in [Rect2(-25, -18, 50, 26), Rect2(-25, 16.5, 50, 1.5),
+			Rect2(-25, 8, 12.5, 8.5), Rect2(-9.5, 8, 19, 8.5), Rect2(12.5, 8, 12.5, 8.5)]:
+		_build_floor_panels(section)
+	_box(Vector3(0, SECOND_FLOOR_Y + 0.012, -8), Vector3(49, 0.012, 1.8), BAY_CARPET)
+	_box(Vector3(0, SECOND_FLOOR_Y + 0.02, -7.2), Vector3(49, 0.012, 0.1), ORANGE)
+	_box(Vector3(0, SECOND_FLOOR_Y + 0.012, 5.9), Vector3(24, 0.012, 1.1), BAY_CARPET)
+
+
+func _build_floor_panels(section: Rect2) -> void:
+	var columns := ceili(section.size.x / ROOF_TILE.x)
+	var rows := ceili(section.size.y / ROOF_TILE.z)
+	var footprint := section.size / Vector2(columns, rows)
+	var size := Vector3(footprint.x, 0.24, footprint.y)
+	var shape := BoxShape3D.new()
+	shape.size = size
+	for row in rows:
+		for column in columns:
+			var center := section.position + footprint * (Vector2(column, row) + Vector2(0.5, 0.5))
+			var panel := StaticBody3D.new()
+			panel.position = Vector3(center.x, SECOND_FLOOR_Y - size.y * 0.5, center.y)
+			panel.collision_mask = 0
+			panel.set_meta("impact_surface", "slab")
+			panel.set_meta("exterior_panel", exterior_panels.size())
+			panel.set_meta("footprint", Rect2(center - footprint * 0.5, footprint))
+			var collision := CollisionShape3D.new()
+			collision.shape = shape
+			panel.add_child(collision)
+			add_child(panel)
+			exterior_panels.append(panel)
+			floor_panels.append(panel)
+			_batch_panel_art(panel, panel.position, size, FLOOR)
+
+
+func _floor_panel_overlay(at: Vector3, size: Vector3, color: Color) -> void:
+	var footprint := Rect2(Vector2(at.x, at.z) - Vector2(size.x, size.z) * 0.5, Vector2(size.x, size.z))
+	for panel in floor_panels:
+		var panel_area: Rect2 = panel.get_meta("footprint")
+		var piece := footprint.intersection(panel_area)
+		if not piece.has_area():
+			continue
+		var center := piece.get_center()
+		_batch_panel_art(panel, Vector3(center.x, at.y, center.y), Vector3(piece.size.x, size.y, piece.size.y), color)
+
+
+func _batch_panel_art(panel: StaticBody3D, at: Vector3, size: Vector3, color: Color) -> void:
+	var panel_id := int(panel.get_meta("exterior_panel"))
+	if not _panel_art.has(panel_id):
+		_panel_art[panel_id] = []
+	if not _batches.has(color):
+		_batches[color] = []
+	var pose := Transform3D(Basis.from_scale(size), at)
+	_panel_art[panel_id].append([color, _batches[color].size(), pose])
+	_batches[color].append(pose)
 
 
 func _plain_material(color: Color) -> StandardMaterial3D:
@@ -992,11 +1051,42 @@ func _facade_trim(panel: Node3D, at: Vector3, size: Vector3, finish: Color) -> v
 
 
 func set_breaches(breached: PackedInt32Array) -> void:
-	for panel in exterior_panels:
-		var intact: bool = int(panel.get_meta("exterior_panel")) not in breached
-		if panel.visible != intact:
-			panel.visible = intact
-			panel.collision_layer = 1 if intact else 0
+	var incoming: Dictionary[int, bool] = {}
+	for panel_id in breached:
+		incoming[panel_id] = true
+	for panel_id in _breached_panels.keys():
+		if not incoming.has(panel_id):
+			_set_panel_intact(panel_id, true)
+			_breached_panels.erase(panel_id)
+	for panel_id in incoming:
+		breach_panel(panel_id)
+
+
+func breach_panel(panel_id: int) -> bool:
+	if panel_id < 0 or panel_id >= exterior_panels.size() or _breached_panels.has(panel_id):
+		return false
+	_breached_panels[panel_id] = true
+	_set_panel_intact(panel_id, false)
+	return true
+
+
+func _set_panel_intact(panel_id: int, intact: bool) -> void:
+	var panel := exterior_panels[panel_id]
+	panel.visible = intact
+	panel.collision_layer = 1 if intact else 0
+	if panel.has_meta("footprint"):
+		var footprint: Rect2 = panel.get_meta("footprint")
+		for x in range(ceili(footprint.position.x), ceili(footprint.end.x)):
+			for z in range(ceili(footprint.position.y), ceili(footprint.end.y)):
+				var point := Vector3i(x, 1, z)
+				if _grid.has(point):
+					_graph.set_point_disabled(_grid[point], not intact)
+	for art: Array in _panel_art.get(panel_id, []):
+		var pose: Transform3D = art[2]
+		if not intact:
+			# Collapse just this slot to a point without rebuilding the batch.
+			pose.basis = Basis.from_scale(Vector3.ZERO)
+		_panel_batches[art[0]].set_instance_transform(art[1], pose)
 
 
 func _build_grounds() -> void:
