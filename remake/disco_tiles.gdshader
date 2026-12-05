@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://remake/disco_palette.gdshaderinc"
 
 uniform bool animate_tiles = true;
 
@@ -27,18 +28,10 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 tile = floor(tile_position);
-	vec2 inside = fract(tile_position);
-	vec2 edge = min(inside, 1.0 - inside);
-	float border = min(edge.x, edge.y);
-	float aa = min(fwidth(border), 0.07);
-	float inset = smoothstep(0.045 - aa, 0.045 + aa + 0.001, border);
-
-	float phase = dot(tile, vec2(0.19, 0.13)) + dot(floor(part_origin * 2.0), vec3(0.07, 0.17, 0.11));
-	float cycle = phase + (animate_tiles ? TIME * 0.24 : 0.0);
-	vec3 wave = 0.5 + 0.5 * cos(TAU * (cycle + vec3(0.0, 0.333333, 0.666667)));
-	vec3 color = vec3(0.035) + wave * wave * vec3(0.94, 0.80, 0.98);
-	ALBEDO = mix(vec3(0.035, 0.030, 0.055), color, inset);
+	float inset = disco_inset(tile_position);
+	float offset = dot(floor(part_origin * 2.0), vec3(0.07, 0.17, 0.11));
+	vec3 color = disco_color(floor(tile_position), offset + (animate_tiles ? TIME * 0.24 : 0.0));
+	ALBEDO = mix(DISCO_GROUT, color, inset);
 	EMISSION = color * inset * (animate_tiles ? 0.9 : 0.32);
 	ROUGHNESS = 0.45;
 }

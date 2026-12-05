@@ -33,6 +33,28 @@ func run() -> void:
 		for scene in focus.SCENES:
 			focus.apply([scene,6.2,Vector3.ZERO,0.0,300.0])
 			await RenderingServer.frame_post_draw
+		# Sample the same wall tile between beats without the player's HUD.
+		var view := SubViewport.new()
+		view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		view.world_3d = focus.get_world_3d()
+		view.size = Vector2i(64,64)
+		focus.add_child(view)
+		var wall_camera := Camera3D.new()
+		view.add_child(wall_camera)
+		wall_camera.position = Vector3(0.21,8.61,-15)
+		game.set_physics_process(false)
+		focus.apply([focus.STROBE,6.2,Vector3.ZERO,0.0,300.0])
+		for reduced: bool in [false,true]:
+			var samples: Array[Color] = []
+			for clock: float in [6.2,6.4]:
+				focus.screens.set_shader_parameter("gentle",reduced)
+				focus.screens.set_shader_parameter("clock",clock)
+				await RenderingServer.frame_post_draw
+				samples.append(view.get_texture().get_image().get_pixel(32,32))
+			check(samples[0].s > 0.25,"Disco wall uses colored hallway tiles")
+			check((absf(samples[0].h-samples[1].h) < 0.03) == reduced,"Tile changes hue on the beat unless flashes are reduced")
+		view.free()
+		game.set_physics_process(true)
 		focus.reset()
 	var previous := -1
 	for cycle in 3:

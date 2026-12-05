@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded;
+#include "res://remake/disco_palette.gdshaderinc"
 
 uniform int scene = -1;
 uniform float clock = 0.0;
@@ -33,13 +34,10 @@ void fragment() {
 		float coral = step(0.0,p.y) * step(p.y, 0.9 + 0.6*sin(p.x*2.2)) * (1.0-smoothstep(0.14,0.24,branch));
 		col = mix(col, vec3(0.95,0.19,0.31),coral);
 	} else if (scene == 2) {
-		// Flash a narrow band across each panel; adjacent panels alternate.
-		float panel_phase = mod(floor(p.x / 2.0) + floor(p.y / 2.0), 2.0) * 0.5;
-		float sweep = fract(panel_phase + p.x*0.48 + p.y*0.23 - clock*6.0);
-		float glint = smoothstep(0.0,0.035,sweep) * (1.0-smoothstep(0.055,0.10,sweep));
-		float alternating = gentle ? panel_phase*2.0 : mod(panel_phase*2.0 + floor(clock*5.8),2.0);
-		float base = mix(0.18,0.69,alternating);
-		col = vec3(gentle ? base : mix(base,1.0-base,glint));
+		vec2 grid = p / 0.42;
+		float beat = gentle ? 0.0 : floor(clock * 5.8);
+		col = mix(DISCO_GROUT, disco_color(floor(grid), beat * 0.31), disco_inset(grid));
+		panel = 1.0;
 	} else if (scene == 3) {
 		float heat = sin(p.x*2.2 + sin(p.y*2.0-clock*3.0)) + sin(p.x*3.9-p.y*1.4+clock);
 		col = mix(vec3(0.13,0.008,0.015),vec3(1.25,0.18,0.006),smoothstep(-1.0,0.8,heat));
