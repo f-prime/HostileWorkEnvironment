@@ -212,7 +212,7 @@ func _run() -> void:
 	serial = game.projectile_serial
 	mouse(MOUSE_BUTTON_RIGHT, true)
 	await wait_real(0.55)
-	check(absf(actor.camera.fov - actor._base_fov * 0.85) < 1.0 and not game.charge_starts.has(1), "RMB zooms without charging")
+	check(absf(actor.camera.fov - actor._base_fov * 0.8) < 1.0 and not game.charge_starts.has(1), "RMB narrows FOV by 20% without charging")
 	mouse(MOUSE_BUTTON_LEFT, true)
 	await wait_real(0.15)
 	check(game.ui._charge.value > 0.0, "charge displayed on rendered HUD")

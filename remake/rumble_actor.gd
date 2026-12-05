@@ -212,7 +212,8 @@ func simulate(delta: float, input: Dictionary) -> void:
 		return
 	aim_yaw = float(input.get("yaw", aim_yaw))
 	var focusing := bool(input.get("focus", false)) and health > 0.0 and not (piloting or riding or at_workstation or bool(input.get("plane_control", false)))
-	focus_amount = move_toward(focus_amount, 1.0 if focusing else 0.0, delta * 6.0)
+	var focus_rate := 6.3 if focusing else 6.0
+	focus_amount = move_toward(focus_amount, 1.0 if focusing else 0.0, delta * focus_rate)
 	aim_pitch = clampf(float(input.get("pitch", aim_pitch)), -1.45, 1.45)
 	rotation.y = aim_yaw
 	if is_instance_valid(camera):
@@ -826,7 +827,9 @@ func _process(delta: float) -> void:
 		camera.rotation = Vector3(aim_pitch + _launcher_kick * motion, aim_yaw, sin(_impact * 15.0) * _impact * 0.025 * motion)
 		_launcher_kick = move_toward(_launcher_kick, 0.0, delta * 0.45)
 		var standard_fov := clampf(_base_fov + maxf(_camera_gait_speed - WALK_SPEED, 0.0) * 1.1 * motion, 60.0, 120.0)
-		camera.fov = lerpf(camera.fov, lerpf(standard_fov, _base_fov * 0.85, focus_amount), 1.0 - exp(-delta * 8.0))
+		var target_fov := lerpf(standard_fov, _base_fov * 0.8, focus_amount)
+		var fov_rate := 8.4 if focus_amount > 0.0 and target_fov < camera.fov else 8.0
+		camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-delta * fov_rate))
 		_view.position = Vector3(0.0, 0.0, _impact * 0.045) * motion
 		_view.rotation = Vector3.ZERO
 		# Keep readable held poses with reduced motion, without shake or camera aim changes.

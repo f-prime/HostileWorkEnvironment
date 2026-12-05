@@ -7,7 +7,7 @@ This document describes the current `res://remake/Rumble.tscn` implementation, n
 1. Spawn with 100 health and a five-component Executive Chair.
 2. Walk, sprint, and jump around the two-floor office.
 3. Grab a highlighted physical furnishing or recover disarmed debris with `E`.
-4. Tap left mouse to throw the next visible component on release, or hold it for up to 0.5 seconds for more power. Hold right mouse to focus: the field of view narrows by 15%, and releasing it returns to the standard view without interrupting charge.
+4. Tap left mouse to throw the next visible component on release, or hold it for up to 0.5 seconds for more power. Hold right mouse to focus: the field of view narrows by 20%, and releasing it returns to the standard view without interrupting charge.
 5. Shove at close range, then score KOs and rearm.
 6. Respawn after a KO, review the standings, and continue into the next round automatically.
 
