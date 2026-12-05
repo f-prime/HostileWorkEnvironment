@@ -1018,25 +1018,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif actor and actor.weapon_kind in POWER_TOOLS:
 			_send_action("power_tool")
 		elif actor and not actor.weapon_kind.is_empty() and phase != "setup" and actor.health > 0.0:
-			if _now() < local_throw_ready or actor.remaining_parts.is_empty() or actor.grapple_holder or actor.grapple_target:
+			if actor.remaining_parts.is_empty() or actor.grapple_holder or actor.grapple_target or actor.piloting:
 				return
-			local_throw_ready = _now() + float(Catalog.component(actor.weapon_kind, actor.remaining_parts[0]).recovery)
-			var release_id := 0 if multiplayer.is_server() else _predict_throw(actor, 0.0)
-			_send_action("quick_throw", {"release_id": release_id})
+			local_charge = maxf(local_throw_ready, _now())
+			actor.set_meta("charging", true)
+			audio.play_part(actor.camera.global_position, Catalog.component(actor.weapon_kind, actor.remaining_parts[0]), false, true)
+			_send_action("charge")
 		else:
 			_send_action("bare_attack" if actor and actor.weapon_kind.is_empty() else "shove")
-	if event.is_action_pressed("charged_throw") and local_charge < 0.0:
-		if not actor or actor.remaining_parts.is_empty() or actor.weapon_kind in POWER_TOOLS or is_shielding(actor):
-			return
-		if actor.riding or actor.piloting or planes.has(actor.actor_id):
-			return
-		if actor.health <= 0.0 or phase == "setup":
-			return
-		local_charge = maxf(local_throw_ready, _now())
-		actor.set_meta("charging", true)
-		audio.play_part(actor.camera.global_position, Catalog.component(actor.weapon_kind, actor.remaining_parts[0]), false, true)
-		_send_action("charge")
-	if event.is_action_released("charged_throw") and local_charge >= 0.0:
+	if event.is_action_released("attack") and local_charge >= 0.0:
 		var release_id := 0
 		if actor and not actor.remaining_parts.is_empty() and not is_shielding(actor):
 			actor.set_meta("charging", false)
@@ -1178,6 +1168,7 @@ func input_command(command: Dictionary) -> void:
 		return
 	commands[id] = {"move": move.limit_length(), "yaw": fposmod(yaw, TAU), "pitch": clampf(pitch, -1.45, 1.45), "sprint": bool(command.get("sprint", false)), "jump": bool(command.get("jump", false)), "slide": bool(command.get("slide", false)), "plane_move": plane_move.limit_length(), "plane_yaw": fposmod(plane_yaw, TAU), "plane_pitch": clampf(plane_pitch, -1.1, 1.1), "power_tool": bool(command.get("power_tool", false))}
 	var tick: Variant = command.get("input_tick", 0)
+	commands[id]["focus"] = bool(command.get("focus", false))
 	commands[id]["input_tick"] = maxi(tick, 0) if tick is int else 0
 	var edge: Variant = command.get("jump_tick", -1)
 	if edge is int and edge > 0 and edge <= commands[id].input_tick and commands[id].input_tick - edge <= 6:
@@ -1203,6 +1194,8 @@ func _physics_process(delta: float) -> void:
 		# The existing power_tool input bit carries the held Attack button.
 		input.power_tool = Input.is_action_pressed("attack")
 		var flying := roof.pilot == local_id
+		# Keep the original secondary binding so saved mouse/controller remaps still work.
+		input.focus = Input.is_action_pressed("charged_throw") and not flying and not planes.has(local_id)
 		if not flying and menu.toggle_sprint and Input.is_action_just_pressed("sprint"):
 			sprint_latched = not sprint_latched
 		for device in Input.get_connected_joypads():
@@ -2005,7 +1998,7 @@ func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, source: Trans
 func _hold_pose(actor: RumbleActor, prop: RumblePickup) -> Transform3D:
 	if is_shielding(actor):
 		return prop.shield_pose(actor.global_position, actor.aim_yaw)
-	return prop.grip_pose(actor.global_position + Vector3.UP * 1.2, actor.aim_yaw, actor.aim_pitch, float(hold_lift.get(actor.actor_id, 0.0)))
+	return prop.grip_pose(actor.global_position + Vector3.UP * 1.2, actor.aim_yaw, actor.aim_pitch, float(hold_lift.get(actor.actor_id, 0.0)), actor.focus_amount)
 
 
 ## True when this employee has this item's upgrade.

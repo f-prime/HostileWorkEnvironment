@@ -7,7 +7,7 @@ This document describes the current `res://remake/Rumble.tscn` implementation, n
 1. Spawn with 100 health and a five-component Executive Chair.
 2. Walk, sprint, and jump around the two-floor office.
 3. Grab a highlighted physical furnishing or recover disarmed debris with `E`.
-4. Left-click to throw the next visible component immediately, or hold right mouse and release to boost that same piece, reaching maximum charge at 0.5 seconds.
+4. Tap left mouse to throw the next visible component on release, or hold it for up to 0.5 seconds for more power. Hold right mouse to focus: the field of view narrows by 15%, and releasing it returns to the standard view without interrupting charge.
 5. Shove at close range, then score KOs and rearm.
 6. Respawn after a KO, review the standings, and continue into the next round automatically.
 
@@ -74,7 +74,7 @@ The `F` / right-shoulder binding is contextual. It first drives an active plane,
 | Extinguisher, water cooler, coffee machine, microwave, fridge | Appliance fittings and bodies; only the extinguisher's final pressurized tank has the rocket special |
 | Toilet, sink, dispenser | Sanitary fixtures are weapons too: toilet tank lid, seat lid, seat ring, flush lever, cistern, then bowl/pedestal |
 
-Every successful throw consumes the next component or launches the remaining assembly intact. Charge is continuous: `clamp(held_seconds / 0.5, 0, 1)` scales damage from 1.0 to 1.5 times base, speed from 1.0 to 1.45, and knockback from 1.0 to 1.4. Holding longer adds no power or extra consumption. Quick throws fire once per ready press. Both throw modes use the piece’s catalog recovery. A right press during recovery begins building power when recovery ends; an early release queues a tap using the aim at release. The server measures charge, enforces recovery and a 64-piece flying/debris cap, and checks the physical source is within 4.5 metres and visible through architecture. A rejected release spends no piece. The HUD names the next piece and remaining count.
+Every successful throw consumes the next component or launches the remaining assembly intact. Charge is continuous: `clamp(held_seconds / 0.5, 0, 1)` scales damage from 1.0 to 1.5 times base, speed from 1.0 to 1.45, and knockback from 1.0 to 1.4. Holding longer adds no power or extra consumption. Each release throws once, using the piece’s catalog recovery. A left press during recovery begins building power when recovery ends; an early release queues a tap using the aim at release. The server measures charge, enforces recovery and a 64-piece flying/debris cap, and checks the physical source is within 4.5 metres and visible through architecture. A rejected release spends no piece. The HUD names the next piece and remaining count.
 
 Physical heavy is independent of charge: a piece is heavy at mass >= 5 kg or authored longest extent >= 0.85 m. A charged small piece remains light; an uncharged heavy piece remains heavy. Throws create full-size compound `RigidBody3D` components at the exact source position/orientation, with inherited point velocity (including the source's angular contribution) plus launch velocity and authored launch spin. They use gravity, CCD, contact reporting, rotation, impact bounce, and a 25-second lifetime, not manually advanced box-sweep projectiles. Sleep or at least 0.5 seconds below 2 m/s disarms them; waking does not automatically rearm them.
 

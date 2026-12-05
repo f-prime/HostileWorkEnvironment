@@ -26,7 +26,7 @@ const ORANGE := Color("763f48")
 const RULE := Color("b4ac98")
 const MAP_INK := Color("37332f")
 const MAP_PAPER := Color("ece7d8")
-const THROW_HINT := "TAP %s / QUICK THROW\nHOLD %s %.1fs / POWER THROW"
+const THROW_HINT := "%s TAP / HOLD %.1fs TO CHARGE\nHOLD %s TO AIM"
 
 var name_input: LineEdit
 
@@ -609,7 +609,7 @@ func _refresh_bindings() -> void:
 	_lobby_controls.text = "%s move     %s jump     %s killstreak / shove" % [movement, _binding("jump", "SPACE"), shove]
 	_hud_controls.text = "%s GRAB / DROP     %s KILLSTREAK / SHOVE     %s STANDINGS" % [grab, shove, standings]
 	_board_controls.text = "%s / BACK TO WORK" % standings
-	_weapon_hint.text = THROW_HINT % [_attack_binding, _charge_binding, WeaponCatalog.FULL_CHARGE_SECONDS]
+	_weapon_hint.text = THROW_HINT % [_attack_binding, WeaponCatalog.FULL_CHARGE_SECONDS, _charge_binding]
 
 
 func _bar(parent: Node, maximum: float) -> ProgressBar:
@@ -1255,7 +1255,7 @@ func update_hud(state: Dictionary) -> void:
 	_status_strip.text = " / ".join(status)
 	_status_strip.visible = alive and not status.is_empty()
 	_heavy_cue.visible = alive and charge >= 1.0
-	_weapon_hint.text = "READY: POWER THROW\nRELEASE ONE PART" if charge >= 1.0 else THROW_HINT % [_attack_binding, _charge_binding, WeaponCatalog.FULL_CHARGE_SECONDS]
+	_weapon_hint.text = "READY: POWER THROW\nRELEASE ONE PART" if charge >= 1.0 else THROW_HINT % [_attack_binding, WeaponCatalog.FULL_CHARGE_SECONDS, _charge_binding]
 	var gusts := int(state.get("gusts_left", -1))
 	if gusts >= 0:
 		_next_part.text = ""

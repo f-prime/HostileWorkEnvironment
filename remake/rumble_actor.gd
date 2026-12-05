@@ -132,6 +132,7 @@ var _action_left: float = 0.0
 var _action_duration: float = 0.38
 var _charge_elapsed: float = 0.0
 var _charge_pose: float = 0.0
+var focus_amount := 0.0
 var _impact: float = 0.0
 var _camera_gait_speed := 0.0
 var _launcher_kick := 0.0
@@ -210,6 +211,8 @@ func simulate(delta: float, input: Dictionary) -> void:
 	if delta <= 0.0 or not is_inside_tree():
 		return
 	aim_yaw = float(input.get("yaw", aim_yaw))
+	var focusing := bool(input.get("focus", false)) and health > 0.0 and not (piloting or riding or at_workstation or bool(input.get("plane_control", false)))
+	focus_amount = move_toward(focus_amount, 1.0 if focusing else 0.0, delta * 6.0)
 	aim_pitch = clampf(float(input.get("pitch", aim_pitch)), -1.45, 1.45)
 	rotation.y = aim_yaw
 	if is_instance_valid(camera):
@@ -546,6 +549,7 @@ func reset_at(pos: Vector3) -> void:
 	_action = ""
 	_charge_elapsed = 0.0
 	_charge_pose = 0.0
+	focus_amount = 0.0
 	remove_meta("charging")
 	remove_meta("charge_progress")
 	_impact = 0.0
@@ -815,13 +819,14 @@ func _process(delta: float) -> void:
 			if not simulation_enabled:
 				held.local_grip = true
 				var anchor := _camera_position - Vector3.UP * 0.33
-				var pose := held.shield_pose(global_position, aim_yaw) if bool(get_meta("shielding", false)) else held.grip_pose(anchor, aim_yaw, aim_pitch, _charge_pose)
+				var pose := held.shield_pose(global_position, aim_yaw) if bool(get_meta("shielding", false)) else held.grip_pose(anchor, aim_yaw, aim_pitch, _charge_pose, focus_amount)
 				held.drive_clear_hold(pose, anchor)
 			held.pose_clear_art(Basis.from_euler(Vector3(aim_pitch, aim_yaw, 0.0), EULER_ORDER_YXZ) * offset)
 		# Feedback never modifies authoritative aim, and settles to the exact aim pose.
 		camera.rotation = Vector3(aim_pitch + _launcher_kick * motion, aim_yaw, sin(_impact * 15.0) * _impact * 0.025 * motion)
 		_launcher_kick = move_toward(_launcher_kick, 0.0, delta * 0.45)
-		camera.fov = lerpf(camera.fov, clampf(_base_fov + maxf(_camera_gait_speed - WALK_SPEED, 0.0) * 1.1 * motion, 60.0, 120.0), 1.0 - exp(-delta * 8.0))
+		var standard_fov := clampf(_base_fov + maxf(_camera_gait_speed - WALK_SPEED, 0.0) * 1.1 * motion, 60.0, 120.0)
+		camera.fov = lerpf(camera.fov, lerpf(standard_fov, _base_fov * 0.85, focus_amount), 1.0 - exp(-delta * 8.0))
 		_view.position = Vector3(0.0, 0.0, _impact * 0.045) * motion
 		_view.rotation = Vector3.ZERO
 		# Keep readable held poses with reduced motion, without shake or camera aim changes.

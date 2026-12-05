@@ -338,8 +338,8 @@ func pose_art(world_offset: Vector3) -> void:
 		art.position = body.global_basis.inverse() * world_offset
 
 
-func grip_pose(anchor: Vector3, yaw: float, pitch: float, lift: float = 0.0) -> Transform3D:
-	return Catalog.hold_pose(kind, remaining_parts, anchor, yaw, pitch, lift)
+func grip_pose(anchor: Vector3, yaw: float, pitch: float, lift: float = 0.0, focus: float = 0.0) -> Transform3D:
+	return Catalog.hold_pose(kind, remaining_parts, anchor, yaw, pitch, lift, focus)
 
 
 ## Follow a remaining piece's rendered surface, including art offsets and hinges.

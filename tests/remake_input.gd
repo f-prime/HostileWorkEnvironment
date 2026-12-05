@@ -94,7 +94,7 @@ func bindings(standings_key: Key) -> void:
 		for event: InputEvent in InputMap.action_get_events(action):
 			found = found or (event is InputEventMouseButton and event.button_index == button)
 		check(found, "InputMap mouse binding: " + action)
-	check("TAP LMB" in game.ui._weapon_hint.text and "HOLD RMB" in game.ui._weapon_hint.text, "HUD reflects quick and charged throw bindings")
+	check("LMB TAP / HOLD" in game.ui._weapon_hint.text and "HOLD RMB TO AIM" in game.ui._weapon_hint.text, "HUD reflects throw and aim bindings")
 	var slide_button := InputEventJoypadButton.new()
 	slide_button.button_index = JOY_BUTTON_B
 	slide_button.pressed = true
@@ -203,23 +203,20 @@ func _run() -> void:
 	var parts: PackedStringArray = actor.remaining_parts.duplicate()
 	var serial: int = game.projectile_serial
 	mouse(MOUSE_BUTTON_LEFT, true)
-	check(actor.ammo == ammo - 1 and game.projectile_serial == serial + 1, "LMB press immediately throws one piece")
-	await wait_real(0.65)
+	check(actor.ammo == ammo and game.projectile_serial == serial, "LMB press starts charging without throwing")
 	mouse(MOUSE_BUTTON_LEFT, false)
-	check(actor.ammo == ammo - 1 and not game.charge_starts.has(1), "holding and releasing LMB does not throw again or charge")
-	for i in 2:
-		mouse(MOUSE_BUTTON_LEFT, true)
-		mouse(MOUSE_BUTTON_LEFT, false)
-	check(actor.remaining_parts == parts.slice(2) and game.projectile_serial == serial + 2, "rapid clicks during one recovery launch only one more piece")
+	check(actor.remaining_parts == parts.slice(1) and game.projectile_serial == serial + 1, "hip-fire tap throws one piece on release")
 	await wait_real(0.75)
 	ammo = actor.ammo
 	parts = actor.remaining_parts.duplicate()
 	serial = game.projectile_serial
 	mouse(MOUSE_BUTTON_RIGHT, true)
-	check(game.local_charge >= 0.0 and game.charge_starts.has(1), "RMB reaches main and starts authoritative charge")
+	await wait_real(0.55)
+	check(absf(actor.camera.fov - actor._base_fov * 0.85) < 1.0 and not game.charge_starts.has(1), "RMB zooms without charging")
+	mouse(MOUSE_BUTTON_LEFT, true)
 	await wait_real(0.15)
 	check(game.ui._charge.value > 0.0, "charge displayed on rendered HUD")
-	mouse(MOUSE_BUTTON_RIGHT, false)
+	mouse(MOUSE_BUTTON_LEFT, false)
 	check(game.local_charge < 0.0 and not game.charge_starts.has(1), "release clears charge")
 	check(game.projectile_serial == serial + 1 and game.projectiles.has(serial + 1) and actor.ammo == ammo - 1, "release creates actual projectile and consumes fragment")
 	check(actor.remaining_parts == parts.slice(1), "physical release removes exact next component")
@@ -227,9 +224,13 @@ func _run() -> void:
 		var shot = game.projectiles[serial + 1]
 		check(shot.component_id == parts[0] and shot.charged > 0.0 and shot.charged < 1.0 and shot.heavy == bool(game.Catalog.component(shot.kind, parts[0]).heavy), "partial real charge preserves physical component type")
 	await wait_real(0.75)
+	check(actor.focus_amount == 1.0, "throwing leaves held focus active")
 	ammo = actor.ammo
 	serial = game.projectile_serial
-	mouse(MOUSE_BUTTON_RIGHT, true)
+	mouse(MOUSE_BUTTON_LEFT, true)
+	mouse(MOUSE_BUTTON_RIGHT, false)
+	await wait_real(0.6)
+	check(absf(actor.camera.fov - actor._base_fov) < 1.0 and game.projectile_serial == serial, "releasing focus restores normal FOV without firing")
 	check(game.charge_starts.has(1), "second charge accepted after real recovery")
 	key(KEY_ESCAPE, true)
 	key(KEY_ESCAPE, false)
@@ -237,7 +238,7 @@ func _run() -> void:
 	check(game.local_charge < 0.0 and not game.charge_starts.has(1), "Escape cancels local and authoritative charge")
 	game.ui.settings_requested.emit()
 	check(game.menu._settings.is_visible_in_tree(), "settings page visible")
-	mouse(MOUSE_BUTTON_RIGHT, false)
+	mouse(MOUSE_BUTTON_LEFT, false)
 	before = actor.position
 	yaw = game.local_yaw
 	key(KEY_W, true)

@@ -81,7 +81,7 @@ On the host, use `readlink /opt/hwe/current` to see the deployed revision, `jour
 - Face your monitor and press **Interact** to use it. **Slacquer → #general** opens first; **Powerups** lets you spend your two credits. **Esc / B** returns to free look and keeps your draft. At zero you stand beside your chair. Late arrivals during regulation spawn on the main floor; after the recap everyone returns to their desks.
 - One KO earns one point. A positive tied lead at time expiry triggers up to thirty seconds of overtime: take the outright lead to win. A remaining tie is a draw.
 - Players are always physical: eleven rigid bodies and ten limited joints form a force-driven active ragdoll. A KO disables its motors for three seconds, then resets the same bodies, not a separate corpse.
-- Every throw detaches the next authored piece at its actual physical source pose with inherited point velocity. Left-click to throw one piece immediately; click repeatedly to empty the object. Hold right mouse and release for a charged throw (full power at half a second). Full-size rigid-body projectiles tumble, bounce, and remain as recoverable, disarmed debris when resting, with a 25-second lifetime.
+- Every throw detaches the next authored piece at its actual physical source pose with inherited point velocity. Tap left mouse for a quick throw, or hold to charge and release to throw (full power at half a second). Hold right mouse for a slightly zoomed aiming view; release to return to hip throwing. Full-size rigid-body projectiles tumble, bounce, and remain as recoverable, disarmed debris when resting, with a 25-second lifetime.
 - Grab office furnishings and landscaping from 438 authored assemblies. Your hands and carried items stop you from walking into walls or furniture and stay visible on contact. You can run over spent debris and still pick it up. Dropping releases the same object under gravity when there is room.
 - Shove nearby rivals at close range.
 - The unkillable Floor Manager patrols during rounds and sweeps up settled dropped furniture and disarmed debris, leaving objectives and reserved power tools available.
@@ -115,9 +115,9 @@ Default controller labels use the Xbox/Godot convention; physical labels vary by
 | Jump | `Space` | A |
 | Break free / Descend | `Ctrl` | B |
 | Grab / drop / swap / enter door / board or exit helicopter | `E` | X |
-| Throw next piece / fire the helicopter’s left pod | Left mouse | Right trigger |
+| Tap to throw / hold to charge, release to throw / fire the helicopter’s left pod | Left mouse | Right trigger |
 | Activate killstreak (otherwise shove) | `F` | Right shoulder |
-| Hold to charge / release to throw / fire the helicopter’s right pod | Right mouse | Left trigger |
+| Hold to aim / fire the helicopter’s right pod | Right mouse | Left trigger |
 | Shove fallback | Left mouse when empty-handed | Right shoulder when no streak is banked |
 | Hold standings | `Tab` | Back / View |
 | Menu | `Esc` | Start / Menu |

@@ -322,13 +322,14 @@ static func shield_absorb(kind: String, ids: PackedStringArray, hit_mass: float,
 ## Off-hand carry: the assembly sits low and to the right of the aim ray so the
 ## reticle stays clear, while still reading as a real object held at hand
 ## distance. `lift` raises it toward the lower-right view during a throw wind-up.
-static func hold_pose(kind: String, ids: PackedStringArray, anchor: Vector3, yaw: float, pitch: float, lift: float = 0.0) -> Transform3D:
+static func hold_pose(kind: String, ids: PackedStringArray, anchor: Vector3, yaw: float, pitch: float, lift: float = 0.0, focus: float = 0.0) -> Transform3D:
 	var bounds := assembly_bounds(kind, ids)
 	var facing := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
 	if kind == "rpg":
 		# The rocket nose is authored along -Z, the aim direction.
 		var rocket_reach := clampf(bounds.size.z * 0.5 + 0.9, 1.0, 1.9)
 		var rocket_center := anchor - facing.z * rocket_reach + facing.x * 0.3
+		rocket_center = rocket_center.lerp(anchor + Vector3.UP * 0.33 + facing * Vector3(0, -0.18, -rocket_reach), focus)
 		return Transform3D(facing, rocket_center - facing * bounds.get_center())
 	var carry := Basis(Vector3.UP, yaw)
 	# Wide items turn end-on so they do not span the view; tall items lean their
@@ -365,6 +366,13 @@ static func hold_pose(kind: String, ids: PackedStringArray, anchor: Vector3, yaw
 		clampf(local_palm.y, bounds.position.y, bounds.end.y),
 		clampf(local_palm.z, bounds.position.z, bounds.end.z))
 	origin += palm - (origin + basis * nearest)
+	if focus > 0.0:
+		# Keep the whole assembly below the sightline, even on the last piece.
+		var assembly_center := origin + basis * bounds.get_center()
+		var eye := anchor + Vector3.UP * 0.33
+		var sight_center := facing.inverse() * (assembly_center - eye)
+		var half_height := (basis.inverse() * facing.y).abs().dot(h)
+		origin += facing * Vector3(-sight_center.x, -0.08 - half_height - sight_center.y, 0.0) * focus
 	return Transform3D(basis, origin)
 
 

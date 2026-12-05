@@ -87,6 +87,10 @@ func check_carry_poses() -> void:
 					var anchor := Vector3(0, 1.2, 0)
 					var pose := Catalog.hold_pose(kind, ids, anchor, yaw, pitch, lift)
 					var eye := anchor + Vector3.UP * 0.33
+					var focused := Catalog.hold_pose(kind, ids, anchor, yaw, pitch, lift, 1.0)
+					var sight := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+					var sight_center := sight.inverse() * (focused * bounds.get_center() - eye)
+					check(absf(sight_center.x) < 0.001 and sight_center.y < 0.0, "%s focuses below reticle" % kind)
 					var forward := Basis(Vector3.UP, yaw) * Vector3(0, 0, -1)
 					var right := Basis(Vector3.UP, yaw) * Vector3.RIGHT
 					var clear := true
