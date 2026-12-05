@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 37
+const PROTOCOL := 38
 const RIFLE_RECOVERY := 0.16
 const SalvageCrane = preload("res://remake/salvage_crane.gd")
 var crane: SalvageCrane
@@ -219,8 +219,14 @@ func _ready() -> void:
 			join_address = arg.trim_prefix("--join=")
 	if dedicated:
 		_custom_maps = CustomMapLibrary.load_server_library()
-	_build_arena("junkyard" if "--junkyard" in args else (
-		"annex" if "--atrium" in args or "--annex" in args else "office"))
+	var start_map := "office"
+	if "--focus-group" in args:
+		start_map = "focus_group"
+	elif "--junkyard" in args:
+		start_map = "junkyard"
+	elif "--atrium" in args or "--annex" in args:
+		start_map = "annex"
+	_build_arena(start_map)
 	add_child(segway)
 	roof = RoofAccess.new()
 	roof.game = self
@@ -847,10 +853,11 @@ func _desk_command(id: int, command: Dictionary) -> void:
 
 
 func _safe_spawn(id: int) -> Vector3:
-	var best := arena.spawn_points[posmod(id, arena.spawn_points.size())]
+	var sites := arena.focus.safe_sites() if arena.focus else arena.spawn_points
+	var best: Vector3 = sites[posmod(id, sites.size())]
 	var best_score := -INF
-	for index in arena.spawn_points.size():
-		var at: Vector3 = arena.spawn_points[(index + absi(id)) % arena.spawn_points.size()]
+	for index in sites.size():
+		var at: Vector3 = sites[(index + absi(id)) % sites.size()]
 		var shape := CapsuleShape3D.new()
 		shape.radius = 0.36
 		shape.height = 1.7
@@ -877,6 +884,8 @@ func _safe_spawn(id: int) -> Vector3:
 
 
 func _reset_round_world() -> void:
+	if arena.focus:
+		arena.focus.reset()
 	if crane:
 		crane.reset()
 	_clear_desk_grenades()
@@ -1086,6 +1095,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if actor and crane and actor.actor_id == crane.pilot:
 			_send_action("crane_toggle")
 			return
+		if actor and arena.focus and arena.focus.at_launcher(actor.position):
+			_send_action("harpoon")
+			return
 		if actor and is_shielding(actor):
 			# Riot Shield is always up; attack does nothing while carrying it.
 			return
@@ -1253,6 +1265,8 @@ func input_command(command: Dictionary) -> void:
 func _physics_process(delta: float) -> void:
 	if phase in ["lobby", "idle"]:
 		return
+	if arena.focus:
+		arena.focus.step(self, delta)
 	var local_id := multiplayer.get_unique_id()
 	if phase == "setup" and desk_view and desk_view.actor:
 		desk_input_clock -= delta
@@ -1557,6 +1571,17 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 	if actor.weapon_kind == "helicopter_key" and action not in ["charge", "fire", "quick_throw"]:
 		return
 	var now := _now()
+	if action == "harpoon":
+		if arena.focus and arena.focus.at_launcher(actor.position) and now >= float(attack_ready.get(id, 0.0)):
+			attack_ready[id] = now + 0.9
+			actor.protected_until = 0.0
+			var ray := _aim_query(actor, 48.0)
+			var target := _actor_for(ray.get("collider"))
+			var at: Vector3 = ray.get("position", actor.interaction_eye() + actor.get_aim_direction() * 48.0)
+			if target:
+				_damage(target, id, 55, actor.get_aim_direction() * 5.0, "harpoon", at)
+			_broadcast("combat_event", ["harpoon", id, 0, at, "harpoon"])
+		return
 	if actor.weapon_kind in POWER_TOOLS and action in ["power_tool", "charge", "fire"]:
 		var tool: RumblePickup = pickups.get(held_bodies.get(id, -1))
 		if tool and tool.kind == actor.weapon_kind and tool.holder_id == id and now >= float(attack_ready.get(id, 0.0)):
@@ -3252,6 +3277,10 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 	if not component_id.is_empty() and Catalog.kinds().has(weapon):
 		material = str(Catalog.component(weapon, component_id).get("material", material))
 	match kind:
+		"harpoon":
+			if actor and arena.focus:
+				arena.focus.show_shot(actor.interaction_eye(), at)
+				audio.play_launch(actor.position, "metal", 0.5)
 		"desk_blast":
 			effects.burst(at, Color("e8ae68"), 1.3)
 			audio.play_impact("wood", at, 0.9)
@@ -3637,6 +3666,8 @@ func _update_local_ui(delta: float) -> void:
 			"locked": prompt = "CRANE LOCKED / KEY AT DISPATCH"
 			"exit": prompt = "MOVE: SWING / EXTEND   %s: MAGNET   %s: EXIT   %d HP" % [attack_binding,interact_key,ceili(crane.hp)]
 	ui.update_killstreaks(available_tiers, active_tiers, next_tier)
+	if arena.focus and arena.focus.at_launcher(actor.position):
+		prompt = "%s  FIRE ISLAND HARPOON" % attack_binding
 	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,
 		"health": roof.health if piloting else actor.health, "health_max": RoofAccess.HELICOPTER_HEALTH if piloting else 100.0, "piloting": piloting,
 		"poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": actor.weapon_kind.replace("_", " ") if not actor.weapon_kind.is_empty() else "Bare hands", "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining})
@@ -3722,7 +3753,7 @@ func _snapshot(incremental: bool = false) -> Dictionary:
 	var janitor: Dictionary = floor_manager.capture_physics() if is_instance_valid(floor_manager) else {}
 	return {"frame": snapshot_serial, "sim_time": float(Engine.get_physics_frames()) / Engine.physics_ticks_per_second, "round": round_number, "phase": phase, "time": remaining, "actors": people, "shots": shots, "planes": flying_planes, "supplies": supplies, "drops": drops, "minions": bots, "floor_manager": janitor, "event": event_name, "roof": roof.capture(now), "trees": arena.felled_mask, "segway": [segway.rider, segway.transform],
 		"desk_smoke": maxf(0.0, desk_smoke_until - now), "desk_fire": maxf(0.0, desk_fire_until - now),
-		"map": map_id, "crane": crane.capture() if crane else {}, "map_votes": map_votes.duplicate() if phase == "setup" else {}}
+		"map": map_id, "focus": arena.focus.capture() if arena.focus else [], "crane": crane.capture() if crane else {}, "map_votes": map_votes.duplicate() if phase == "setup" else {}}
 
 
 @rpc("authority", "reliable")
@@ -3917,6 +3948,8 @@ func _apply_snapshot(state: Dictionary, force_snap: bool = false) -> void:
 	var map_changed: bool = state.get("map", "office") != map_id
 	if map_changed:
 		_switch_arena(state.map)
+	if arena.focus:
+		arena.focus.apply(state.focus)
 	if crane:
 		crane.apply(state.crane)
 	arena.set_felled_mask(int(state.get("trees", 0)))

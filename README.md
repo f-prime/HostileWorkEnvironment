@@ -10,7 +10,7 @@ Aim at a book spine and press **Interact** (E by default) to pull out that book.
 Aim at the shelf frame to carry and throw the case with its remaining books.
 Cubicle panels, stall doors and partitions, counters, framed charts,
 outlets, mirrors, and light fixtures use the same grab and throw controls.
-Clients and dedicated servers must use the same protocol; the current protocol is 34.
+Clients and dedicated servers must use the same protocol; the current protocol is 38.
 
 Both floors use the ground-floor **02 / Accounts** workstation as their visual reference.
 [Tour the cubicles, conference room, café, washroom, lounge, and Design office](docs/office-art/arena-tour.jpg).
@@ -41,6 +41,8 @@ Play at **https://hostileworkenvironmentgame.com** and select **Join game**. No 
 On a phone, turn it sideways for more room. Drag the left stick to move (push to the edge to sprint) and swipe the right side to aim. Tap **Grab** to pick up or drop an item. With throwable furniture, tap **Attack** for a quick throw or hold it to charge and release to throw. During desk setup, swipe to look at the monitor and tap **Grab** to use it.
 
 [Doris's Junk Yard](docs/office-art/doris-junkyard.jpg) is available in the map vote. Start a dedicated server there with `godot --headless --path . -- --dedicated-server --junkyard`. When Doris calls for the crane key, head to the dispatch trailer.
+
+Vote for **Focus Group** or start there with `godot --headless --path . -- --dedicated-server --focus-group`. After the desk briefing, the room changes every 30 seconds. In the tank, stand beside an island launcher and press Attack to fire a harpoon. In the color test, reach a tile matching the word on the walls before the countdown ends. Reduced Flashes keeps the mirror-ball scene steadily lit.
 
 Select **Join game** on the [title screen](docs/office-art/title-screen.jpg) to connect to the public server. To join a different dedicated server, use `--join` as shown below.
 

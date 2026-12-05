@@ -6,6 +6,7 @@ const WeaponCatalog = preload("res://remake/weapon_catalog.gd")
 const Personnel = preload("res://remake/personnel.gd")
 const ActiveRagdoll = preload("res://remake/active_ragdoll.gd")
 const WALK_SPEED := 4.8
+var swimming := false
 const RUN_SPEED := ActiveRagdoll.RUN_SPEED
 const SLIDE_SPEED := RUN_SPEED * 1.05
 const SLIDE_DISTANCE := 4.0
@@ -260,7 +261,7 @@ func _advance_view(wish: Vector3, delta: float, jump_started: bool, yaw: float, 
 	if _view_grounded:
 		_view_jumping = false
 	if _view_buffer > 0.0 and _view_coyote > 0.0:
-		_view_velocity.y = maxf(0.0, _view_velocity.y) + ActiveRagdoll.JUMP_SPEED
+		_view_velocity.y = maxf(0.0, _view_velocity.y) + _jump_speed()
 		_view_buffer = 0.0
 		_view_coyote = 0.0
 		_view_jumping = true
@@ -342,6 +343,8 @@ func _wish_velocity(input: Dictionary) -> Vector3:
 	var move: Vector2 = input.get("move", Vector2.ZERO)
 	move = move.limit_length()
 	var wish := Basis(Vector3.UP, aim_yaw) * Vector3(move.x, 0, move.y)
+	if swimming:
+		return wish * 1.45
 	if riding:
 		return wish * 12.0
 	if _rig.knee_slide:
@@ -350,6 +353,10 @@ func _wish_velocity(input: Dictionary) -> Vector3:
 		return wish * WALK_SPEED * 0.5
 	wish *= RUN_SPEED if bool(input.get("sprint", false)) else WALK_SPEED
 	return wish * 0.45 if grapple_target != 0 else wish
+
+
+func _jump_speed() -> float:
+	return ActiveRagdoll.SWIM_JUMP_SPEED if swimming else ActiveRagdoll.JUMP_SPEED
 
 
 func _update_stance(delta: float, enabled: bool) -> void:
@@ -395,7 +402,7 @@ func _physics_process(delta: float) -> void:
 			var edge := int(_motor_input.jump_tick)
 			jump_edge = edge > _last_jump_tick
 			_last_jump_tick = maxi(edge, _last_jump_tick)
-		_rig.step(delta, wish, aim_yaw, jump_edge, motors, riding, aim_pitch, can_jump and not _rig.low)
+		_rig.step(delta, wish, aim_yaw, jump_edge, motors, riding, aim_pitch, can_jump and not _rig.low, _jump_speed())
 		last_input_tick = int(_motor_input.get("input_tick", last_input_tick))
 		_jump_held = jump
 	else:
@@ -590,6 +597,7 @@ func leave_workstation(chair: Vector3) -> void:
 
 
 func reset_at(pos: Vector3) -> void:
+	swimming = false
 	health = 100.0
 	poison_doses.clear()
 	poisoned = false

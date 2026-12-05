@@ -90,6 +90,8 @@ var roof_door_sites: Array[Dictionary] = []
 var key_sites: PackedVector3Array = []
 var exterior_panels: Array[StaticBody3D] = []
 var map_id := "office"
+const FocusGroup = preload("res://remake/focus_group.gd")
+var focus: FocusGroup
 var custom_map: Dictionary = {}
 var annex_layout: Variant = null
 var annex_structure: Variant = null
@@ -131,7 +133,11 @@ const ANNEX_LEGACY_DOORS := [-12.5, -4.5, 4.5, 12.5]
 func _ready() -> void:
 	_capsule.radius = ACTOR_RADIUS
 	_capsule.height = ACTOR_HEIGHT
-	if map_id == "junkyard":
+	if map_id == "focus_group":
+		focus = FocusGroup.new()
+		add_child(focus)
+		focus.build(self)
+	elif map_id == "junkyard":
 		preload("res://remake/junkyard_layout.gd").build(self)
 	elif map_id == "annex":
 		_build_annex()
@@ -152,7 +158,7 @@ func _ready() -> void:
 					Vector3(-7, y, -8), Vector3(7, y, -8)]:
 				spawn_points.append(to_global(p))
 	_build_lighting()
-	if DisplayServer.get_name() != "headless":
+	if not focus and DisplayServer.get_name() != "headless":
 		_build_office_fire()
 	_flush_art()
 	# Physics servers must see all collision shapes before clearance queries.
@@ -640,6 +646,8 @@ func _build_annex_stair(bottom: Vector2, top: Vector2, legacy: bool) -> void:
 
 
 func power_tool_site(kind: String) -> Vector3:
+	if focus:
+		return Vector3(-6, 0.1, 14 if kind == "chainsaw" else -14)
 	if map_id == "junkyard":
 		return to_global(Vector3(-4, 0.15, 8 if kind == "chainsaw" else 10))
 	if map_id == "annex":
@@ -1683,6 +1691,9 @@ func _build_lighting() -> void:
 	sun.light_energy = 0.35
 	sun.shadow_enabled = false
 	add_child(sun)
+	if focus:
+		environment.ambient_light_energy = 0.9
+		return
 	if map_id == "junkyard":
 		sun.light_color = Color("ffddab")
 		sun.light_energy = 0.85
@@ -1914,7 +1925,9 @@ func _build_navigation() -> void:
 	if annex:
 		structure = annex_architecture() if annex_structure == null else annex_structure
 	var edge := ANNEX_HALF_SIZE - Vector2i.ONE if annex else Vector2i(24, 17)
-	for floor_index in range(1 if map_id == "junkyard" else 2):
+	if focus:
+		edge = Vector2i(15, 15)
+	for floor_index in range(1 if focus or map_id == "junkyard" else 2):
 		for x in range(-edge.x, edge.x + 1):
 			for z in range(-edge.y, edge.y + 1):
 				if map_id == "office" and absf(absf(float(x)) - 11.0) < 1.8 and z >= 8 and z <= 16:
@@ -1933,7 +1946,7 @@ func _build_navigation() -> void:
 				var b: int = _grid[key + offset]
 				if _clear(_graph.get_point_position(a), _graph.get_point_position(b)):
 					_graph.connect_points(a, b)
-	if map_id == "junkyard":
+	if focus or map_id == "junkyard":
 		_build_nav_buckets()
 		navigation_ready = true
 		return
@@ -2222,6 +2235,8 @@ func get_route(from: Vector3, to: Vector3) -> PackedVector3Array:
 
 
 func room_name(at: Vector3) -> String:
+	if focus:
+		return "Focus Group"
 	var p: Vector3 = to_local(at)
 	if map_id == "junkyard":
 		return "Dispatch Trailer" if absf(p.x + 13) < 9 and absf(p.z + 10) < 4 else "Doris's Junk Yard"
@@ -2266,7 +2281,7 @@ func room_name(at: Vector3) -> String:
 
 
 func validate_navigation() -> bool:
-	if map_id in ["annex","junkyard"]:
+	if map_id in ["annex","junkyard","focus_group"]:
 		if not navigation_ready or spawn_points.size() < 12 or workstation_chairs.size() < 12:
 			return false
 		for ramp_index in _stairs.size():

@@ -16,6 +16,7 @@ const STEP_CLEARANCE := 0.46
 ## Snappy jump: a quick rise and a firmer fall, with stored presses and a short
 ## coyote window so taps near a landing or ledge still fire instead of eating input.
 const JUMP_SPEED := 7.6
+const SWIM_JUMP_SPEED := 10.8
 const EXTRA_JUMP_GRAVITY := 17.5
 const EXTRA_DESCENT_GRAVITY := 24.0
 const JUMP_BUFFER := 0.12
@@ -382,7 +383,7 @@ func support_floor(origin: Vector3, wish: Vector3, excluded: Array[RID]) -> floa
 	return ground_y
 
 
-func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, riding: bool = false, aim_pitch := 0.0, can_jump := true) -> void:
+func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, riding: bool = false, aim_pitch := 0.0, can_jump := true, jump_speed := JUMP_SPEED) -> void:
 	stagger = maxf(0.0, stagger - delta)
 	jump_lock = maxf(0.0, jump_lock - delta)
 	var pelvis := bodies[0]
@@ -409,7 +410,7 @@ func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, rid
 		support = clampf((ground_y + deck + height - pelvis.global_position.y) * 110.0 - pelvis.linear_velocity.y * 18.0 + 9.8, -25.0 if low else 0.0, 85.0)
 	if jump_buffer > 0.0 and coyote > 0.0:
 		# A late ledge jump or buffered landing jump gets the same upward kick.
-		var kick := JUMP_SPEED - minf(0.0, pelvis.linear_velocity.y)
+		var kick := jump_speed - minf(0.0, pelvis.linear_velocity.y)
 		for body: RigidBody3D in bodies:
 			body.apply_central_impulse(Vector3.UP * body.mass * kick)
 		jump_buffer = 0.0
