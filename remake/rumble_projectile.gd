@@ -184,7 +184,7 @@ func arm(new_owner: int, owner_rids: Array[RID]) -> void:
 	_slow_time = 0.0
 	_expired = false
 	if not Catalog.FOOD.has(kind):
-		life = Catalog.DESK_GRENADE_FUSE if kind in Catalog.DESK_GRENADES else MAX_LIFE
+		life = Catalog.DESK_GRENADE_FUSE if kind in Catalog.DESK_GRENADES else (Loadouts.KEY_SHOT_LIFE if kind == "keycap" else MAX_LIFE)
 	armed = true
 	sleeping = false
 	_previous_velocity = linear_velocity

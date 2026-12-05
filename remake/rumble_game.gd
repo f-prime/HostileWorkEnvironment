@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 37
+const PROTOCOL := 38
 const RIFLE_RECOVERY := 0.16
 const SalvageCrane = preload("res://remake/salvage_crane.gd")
 var crane: SalvageCrane
@@ -43,7 +43,7 @@ const RPG_BLAST_DAMAGE := 110.0
 ## Throwing a monitor component deploys a walking CRT instead of a projectile.
 const MINION_KIND := "monitor"
 ## Most CRT bots in the office at once; a monitor throw past the cap fires a normal piece.
-const MAX_MINIONS := 6
+const MAX_MINIONS := 4
 ## Chance that an NPC employee's throw or shove actually lands on a CRT bot.
 const NPC_MINION_HIT_CHANCE := 0.5
 const MIN_ENTITIES := 5
@@ -100,6 +100,9 @@ var wait_for_desk_keys := false
 var chat_history: Array = []
 var chat_ready: Dictionary = {}
 var minion_serial := 0
+var minion_batch_serial := 0
+## Smoke Break drop chance; tests pin it to 0 or 1.
+var vape_drop_chance := LoadoutRules.VAPE_DROP_CHANCE
 var brains: Dictionary = {}
 var commands: Dictionary = {}
 var command_times: Dictionary = {}
@@ -926,6 +929,8 @@ func _begin_round() -> void:
 	chat_history.clear()
 	chat_ready.clear()
 	loadouts.clear()
+	for employee: RumbleActor in actors.values():
+		employee.set_meta("munchies_until", 0.0)
 	remaining = SETUP_SECONDS
 	_reset_round_world()
 	var location: Vector3 = arena.spawn_points.pick_random()
@@ -1088,6 +1093,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if actor and is_shielding(actor):
 			# Riot Shield is always up; attack does nothing while carrying it.
+			return
+		elif actor and is_key_spraying(actor):
+			# Hotkeys: the held Attack bit fires keycaps on the server; no charge.
 			return
 		elif actor and actor.weapon_kind in POWER_TOOLS:
 			_send_action("power_tool")
@@ -1356,6 +1364,8 @@ func _physics_process(delta: float) -> void:
 				_check_gust_crash(actor, delta)
 			if actor.weapon_kind in POWER_TOOLS and command.get("power_tool", false):
 				perform_action(id, "power_tool")
+			elif command.get("power_tool", false) and is_key_spraying(actor):
+				perform_action(id, "key_fire")
 			if plane and plane.simulate(delta, command.get("plane_move", Vector2.ZERO), float(command.get("plane_yaw", actor.aim_yaw)), float(command.get("plane_pitch", actor.aim_pitch))):
 				_detonate_plane(id)
 			if id == roof.pilot:
@@ -1579,6 +1589,14 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				else:
 					_use_active_killstreak(id, payload)
 				return
+			if not planes.has(id):
+				var held_prop: RumblePickup = pickups.get(int(held_bodies.get(id, -1)))
+				if held_prop and held_prop.holder_id == id and held_prop.kind == "vape_pen":
+					_take_vape_hit(actor, held_prop)
+					return
+				if held_prop and held_prop.holder_id == id and can_munch(actor, held_prop):
+					_munch(actor, held_prop)
+					return
 			if _use_active_killstreak(id, payload):
 				return
 			if _activate_killstreak(id, actor):
@@ -1714,9 +1732,11 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				_place_shield(actor)
 		"charge":
 			var ready := float(attack_ready.get(id, 0.0))
-			if not actor.weapon_kind.is_empty() and not charge_starts.has(id) and not is_shielding(actor):
+			if not actor.weapon_kind.is_empty() and not charge_starts.has(id) and not is_shielding(actor) and not is_key_spraying(actor):
 				charge_starts[id] = maxf(now, ready)
 				_broadcast("combat_event", ["charge", id, 0, actor.position, actor.weapon_kind, actor.remaining_parts[0]])
+		"key_fire":
+			_fire_keycap(actor)
 		"fire", "quick_throw":
 			var quick := action == "quick_throw"
 			if actor.weapon_kind.is_empty() or actor.weapon_kind in POWER_TOOLS:
@@ -1746,6 +1766,14 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			var release_id := int(payload.get("release_id", 0))
 			if release_id > 0:
 				actor.set_meta("last_release", release_id)
+			var deploys_minion := actor.weapon_kind == MINION_KIND and uses_alt(id, MINION_KIND) and minions.size() < MAX_MINIONS
+			if deploys_minion and _other_minion_batch_alive(id, prop):
+				# One computer's worth of CRT bots at a time: a new monitor waits until the old set is gone.
+				if actor.is_bot:
+					deploys_minion = false
+				else:
+					_action_notice(id, "Your Mini Computers from the last monitor are still out.")
+					return
 			var spec := Catalog.component(actor.weapon_kind, component_id)
 			var charge := 0.0 if prop.kind == "helicopter_key" or component_id == "memo" else clampf(elapsed / Catalog.FULL_CHARGE_SECONDS, 0.0, 1.0)
 			var direction := actor.shot_direction() if component_id == "memo" else actor.get_aim_direction()
@@ -1772,10 +1800,11 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				inherited = Vector3.ZERO
 			var remaining_parts := prop.remaining_parts.slice(1)
 			prop.set_parts(remaining_parts)
-			if actor.weapon_kind == MINION_KIND and uses_alt(id, MINION_KIND) and minions.size() < MAX_MINIONS:
+			if deploys_minion:
 				# Each monitor part becomes a little walking CRT that hops out toward the aim.
 				var hop := Vector3(direction.x, 0.0, direction.z).normalized() * lerpf(3.0, 6.0, charge) + Vector3.UP * 3.0
-				_spawn_minion(minion_serial + 1, id, Transform3D(Basis(Vector3.UP, actor.aim_yaw), release.origin - Vector3.UP * 0.3), hop)
+				var bot := _spawn_minion(minion_serial + 1, id, Transform3D(Basis(Vector3.UP, actor.aim_yaw), release.origin - Vector3.UP * 0.3), hop)
+				bot.set_meta("batch", _minion_batch(prop))
 			else:
 				_make_throw_room()
 				projectile_serial += 1
@@ -1792,6 +1821,8 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			_broadcast("combat_event", ["fire", id, 0, release.origin, actor.weapon_kind, component_id, "hard", 0.55, release_id])
 			if remaining_parts.is_empty():
 				_release_hold(id)
+				# A returning monitor counts as a new computer.
+				prop.remove_meta("minion_batch")
 				prop.set_available(false)
 				if prop.dynamic_drop:
 					_remove_drop(prop.pickup_id)
@@ -1943,7 +1974,7 @@ func _pickup_rids(prop: RumblePickup) -> Array[RID]:
 
 
 func _recoverable(piece: RumbleProjectile) -> bool:
-	return piece != null and not piece.armed and not Catalog.FOOD.has(piece.kind) and piece.kind not in Catalog.DESK_GRENADES
+	return piece != null and not piece.armed and not Catalog.FOOD.has(piece.kind) and piece.kind not in Catalog.DESK_GRENADES and piece.kind != "keycap"
 
 
 func _pickup_focus(actor: RumbleActor) -> Dictionary:
@@ -2089,6 +2120,55 @@ func uses_alt(id: int, kind: String) -> bool:
 
 func is_shielding(actor: RumbleActor) -> bool:
 	return actor.weapon_kind in LoadoutRules.SHIELD_KINDS and actor.health > 0.0 and uses_alt(actor.actor_id, actor.weapon_kind)
+
+
+## Hotkeys: a keyboard with key rows left fires keycaps while Attack is held.
+func is_key_spraying(actor: RumbleActor) -> bool:
+	return actor.weapon_kind == "keyboard" and actor.health > 0.0 and not actor.remaining_parts.is_empty() \
+		and LoadoutRules.is_key_row(actor.remaining_parts[0]) and uses_alt(actor.actor_id, "keyboard")
+
+
+func _fire_keycap(actor: RumbleActor) -> void:
+	var id := actor.actor_id
+	var now := _now()
+	if now < float(attack_ready.get(id, 0.0)) or not is_key_spraying(actor) or not held_bodies.has(id):
+		return
+	var prop: RumblePickup = pickups.get(held_bodies[id])
+	if not prop or prop.holder_id != id or prop.remaining_parts.is_empty() or not LoadoutRules.is_key_row(prop.remaining_parts[0]):
+		return
+	var row := prop.remaining_parts[0]
+	var art := prop.component_art(row)
+	var origin: Vector3
+	if art and prop.keys_fired < art.get_child_count():
+		origin = (art.get_child(prop.keys_fired) as Node3D).global_position
+	else:
+		origin = prop.component_world_transform(row) * Catalog.component(prop.kind, row).bounds.get_center()
+	var direction := _throw_direction(actor, prop, origin, actor.get_aim_direction())
+	var spread := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * LoadoutRules.KEY_SHOT_SPREAD
+	direction = (direction + spread).normalized()
+	_make_throw_room()
+	projectile_serial += 1
+	var shot := _spawn_shot(projectile_serial, id, "keycap", "key", 0.0, Transform3D(Basis(Vector3.UP, actor.aim_yaw), origin), prop.component_velocity(row) + direction * LoadoutRules.KEY_SHOT_SPEED)
+	shot.arm(id, actor.collision_rids() + _pickup_rids(prop))
+	shot.damage = LoadoutRules.KEY_SHOT_DAMAGE
+	shot.knockback = LoadoutRules.KEY_SHOT_KNOCKBACK
+	attack_ready[id] = now + LoadoutRules.KEY_SHOT_INTERVAL
+	actor.protected_until = 0.0
+	_broadcast("combat_event", ["fire", id, 0, origin, "keycap", "key"])
+	if prop.keys_fired + 1 < LoadoutRules.KEYS_PER_ROW:
+		prop.show_keys_fired(prop.keys_fired + 1)
+		return
+	# The row is spent: drop it and start the next one.
+	prop.show_keys_fired(0)
+	var remaining := prop.remaining_parts.slice(1)
+	prop.set_parts(remaining)
+	actor.set_weapon(prop.kind, remaining)
+	prop.show_keys_fired(0)
+
+
+func _keys_fired(actor: RumbleActor) -> int:
+	var prop: RumblePickup = pickups.get(int(held_bodies.get(actor.actor_id, -1)))
+	return prop.keys_fired if prop and prop.kind == "keyboard" else 0
 
 
 ## Sets the carried Riot Shield down upright in front of its holder as cover.
@@ -2363,6 +2443,45 @@ func _consume_food(actor: RumbleActor) -> void:
 	else:
 		actor.health = minf(100.0, actor.health + float(food.heal))
 	_remove_drop(prop.pickup_id)
+
+
+## Smoke Break: a hit from the vape pen starts the munchies.
+func _take_vape_hit(actor: RumbleActor, pen: RumblePickup) -> void:
+	actor.set_meta("munchies_until", _now() + LoadoutRules.MUNCHIES_SECONDS)
+	_broadcast("combat_event", ["vape", actor.actor_id, 0, actor.position + Vector3.UP * 1.6, "vape_pen"])
+	_action_notice(actor.actor_id, "Munchies! Eat what you're holding.")
+	_remove_drop(pen.pickup_id)
+
+
+func has_munchies(actor: RumbleActor) -> bool:
+	return float(actor.get_meta("munchies_until", 0.0)) > _now()
+
+
+## With the munchies, any ordinary held item can be eaten (food keeps its own effect).
+func can_munch(actor: RumbleActor, prop: RumblePickup) -> bool:
+	return has_munchies(actor) and actor.health > 0.0 and not Catalog.FOOD.has(prop.kind) 		and prop.kind not in Catalog.OBJECTIVE_ITEMS and prop.kind not in POWER_TOOLS 		and prop.kind not in Catalog.DESK_GRENADES and prop.kind not in ["rpg", "vape_pen"]
+
+
+func _munch(actor: RumbleActor, prop: RumblePickup) -> void:
+	actor.health = minf(100.0, actor.health + LoadoutRules.MUNCH_HEAL)
+	_broadcast("combat_event", ["munch", actor.actor_id, 0, actor.position + Vector3.UP * 1.6, prop.kind])
+	charge_starts.erase(actor.actor_id)
+	if prop.dynamic_drop:
+		_remove_drop(prop.pickup_id)
+		return
+	# Office furniture comes back later, like a used-up supply.
+	_release_hold(actor.actor_id)
+	prop.set_available(false)
+	pickup_returns[prop.pickup_id] = _now() + 18.0
+
+
+## Smoke Break: knocked-out enemies sometimes drop a vape pen.
+func _drop_vape(target: RumbleActor) -> void:
+	if not _make_body_room():
+		return
+	var pen := _new_pickup("vape_pen", Catalog.component_ids("vape_pen"), Transform3D(Basis.IDENTITY, target.position + Vector3.UP))
+	pen.walk_through = true
+	drop_expirations[pen.pickup_id] = _now() + LoadoutRules.VAPE_DROP_SECONDS
 
 
 func _update_food_poison(delta: float) -> void:
@@ -2640,6 +2759,23 @@ func _spawn_minion(serial: int, owner: int, pose: Transform3D, motion: Vector3) 
 	return minion
 
 
+## Server-only tag for the monitor a set of CRT bots came from.
+func _minion_batch(prop: RumblePickup) -> int:
+	if not prop.has_meta("minion_batch"):
+		minion_batch_serial += 1
+		prop.set_meta("minion_batch", minion_batch_serial)
+	return int(prop.get_meta("minion_batch"))
+
+
+## True while this employee still has CRT bots out from a different monitor than the one held.
+func _other_minion_batch_alive(owner: int, prop: RumblePickup) -> bool:
+	var held := int(prop.get_meta("minion_batch", 0))
+	for minion: Minion in minions.values():
+		if minion.owner_id == owner and minion.health > 0.0 and int(minion.get_meta("batch", 0)) != held:
+			return true
+	return false
+
+
 ## Looks up an actor or a CRT bot by combat ID (bots use negative IDs below -1000).
 func combatant(id: int) -> Node3D:
 	if actors.has(id):
@@ -2784,6 +2920,10 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 			_detonate_memo(shot, at + _normal * 0.08, shielded, float(absorbed.get("penetration", 0.35)))
 			return
 		shot.armed = false
+		if shot.kind == "keycap" and is_shielding(actors[shielded]):
+			# A Riot Shield shrugs off keycaps without losing a piece.
+			_broadcast("combat_event", ["block", shielded, shot.owner_id, at, supply.kind])
+			return
 		_held_shield_impact(supply, shielded, shot.owner_id, shot.mass, shot.impact_velocity.length(), "impact", at, shot.damage, shot.knockback)
 		return
 	if crane and collider.has_meta("salvage_crane") and not shot.is_office_rocket():
@@ -2807,6 +2947,14 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 	if collider is Minion:
 		var minion: Minion = collider
 		if minion.owner_id != shot.owner_id and minions.has(minion.minion_id):
+			if shot.kind == "keycap":
+				# Keycaps only chip CRT bots: several count as one hit.
+				shot.armed = false
+				var chips := int(minion.get_meta("key_chips", 0)) + 1
+				if chips < LoadoutRules.KEYS_PER_MINION_HIT:
+					minion.set_meta("key_chips", chips)
+					return
+				minion.set_meta("key_chips", 0)
 			_hit_minion(minion, shot.owner_id)
 		return
 	var target := _actor_for(collider)
@@ -2821,7 +2969,10 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 		shot.record_hit(target.actor_id)
 		if _shield_blocks(target, target.global_position - shot.impact_velocity):
 			shot.armed = false
-			_shield_hit(target, shot.owner_id, at)
+			if shot.kind == "keycap":
+				_broadcast("combat_event", ["block", target.actor_id, shot.owner_id, at, target.weapon_kind])
+			else:
+				_shield_hit(target, shot.owner_id, at)
 			return
 		var landed := _can_damage(target, shot.owner_id)
 		_thrown_hit(target, shot, at)
@@ -2838,7 +2989,7 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 		# A planted Riot Shield soaks the hit and loses a piece.
 		shot.armed = false
 		_broadcast("combat_event", ["block", 0, shot.owner_id, at, supply.kind])
-		if not supply.remaining_parts.is_empty():
+		if not supply.remaining_parts.is_empty() and shot.kind != "keycap":
 			_break_piece(supply, supply.remaining_parts[0])
 		return
 	if not target:
@@ -3006,6 +3157,7 @@ func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3
 		burn_effects.erase(target.actor_id)
 		target.poison_doses.clear()
 		target.poisoned = false
+		target.set_meta("munchies_until", 0.0)
 		if planes.has(target.actor_id):
 			_remove_plane(target.actor_id)
 		_release_hold(target.actor_id)
@@ -3017,6 +3169,8 @@ func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3
 			killstreaks[attacker] = attacker_streak
 			_grant_killstreak(attacker)
 			_broadcast("announce", ["%s  >  %s" % [actors[attacker].nickname, target.nickname], "ko"])
+			if attacker != target.actor_id and uses_alt(attacker, "smoke_break") and randf() < vape_drop_chance:
+				_drop_vape(target)
 		if component != "memo": # Resolve the whole blast before awarding an overtime win.
 			_check_overtime_lead()
 
@@ -3259,6 +3413,12 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 			effects.scatter_desk_prop(at, weapon)
 		"desk_smoke":
 			audio.play_impact("soft", at, 0.45)
+		"vape":
+			effects.burst(at + (actor.get_aim_direction() * 0.4 if actor else Vector3.ZERO), Color("d9d9d4"), 0.6)
+			audio.play_impact("soft", at, 0.3)
+		"munch":
+			effects.burst(at, Color("c9a46a"), 0.35)
+			audio.play_impact("soft", at, 0.5)
 		"gust":
 			audio.play_blower(at)
 			if actor:
@@ -3626,9 +3786,16 @@ func _update_local_ui(delta: float) -> void:
 	var ride_prompt := phase in ["running", "overtime"] and (actor.riding or segway.can_board(actor))
 	if ride_prompt:
 		prompt = "%s  %s SEGWAY" % [interact_key, "DISMOUNT" if actor.riding else "RIDE"]
-	var food_prompt := held and Catalog.FOOD.has(held.kind) and not active_plane and not grapple_prompt and roof_action.is_empty() and not ride_prompt
+	var vape_prompt := held != null and held.kind == "vape_pen"
+	var munch_prompt := held != null and can_munch(actor, held)
+	var food_prompt := held and (Catalog.FOOD.has(held.kind) or vape_prompt or munch_prompt) and not active_plane and not grapple_prompt and roof_action.is_empty() and not ride_prompt
 	if food_prompt:
-		prompt = "%s  EAT %s" % [killstreak_binding, Catalog.spec(held.kind).title]
+		if vape_prompt:
+			prompt = "%s  TAKE A HIT" % killstreak_binding
+		elif munch_prompt:
+			prompt = "%s  EAT %s (MUNCHIES %ds)" % [killstreak_binding, Catalog.spec(held.kind).title.to_upper(), ceili(float(actor.get_meta("munchies_until", 0.0)) - _now())]
+		else:
+			prompt = "%s  EAT %s" % [killstreak_binding, Catalog.spec(held.kind).title]
 		prompt += "  /  %s THROW" % attack_binding
 	if crane and not actor.riding and phase in ["running","overtime"]:
 		match crane.prompt(actor):
@@ -3676,7 +3843,7 @@ func _snapshot(incremental: bool = false) -> Dictionary:
 	for actor: RumbleActor in actors.values():
 		var streak := _get_killstreak(actor.actor_id)
 		streak["radar_remaining"] = maxf(0.0, float(streak.get("radar_until", 0.0)) - now)
-		people.append({"id": actor.actor_id, "name": actor.nickname, "bot": actor.is_bot, "rig": actor.capture_physics(), "held": int(held_bodies.get(actor.actor_id, -1)), "y": actor.aim_yaw, "a": actor.aim_pitch, "hp": actor.health, "s": actor.score, "d": actor.deaths, "w": actor.weapon_kind, "parts": actor.remaining_parts.duplicate(), "protect": maxf(0.0, actor.protected_until - now), "dead": maxf(0.0, actor.dead_until - now), "charging": charge_starts.has(actor.actor_id), "charge": _charge_fraction(float(charge_starts.get(actor.actor_id, now))), "alts": PackedStringArray(loadouts.get(actor.actor_id, PackedStringArray())), "seat": maxf(0.0, actor.seated_until - now), "ks": streak})
+		people.append({"id": actor.actor_id, "name": actor.nickname, "bot": actor.is_bot, "rig": actor.capture_physics(), "held": int(held_bodies.get(actor.actor_id, -1)), "y": actor.aim_yaw, "a": actor.aim_pitch, "hp": actor.health, "s": actor.score, "d": actor.deaths, "w": actor.weapon_kind, "parts": actor.remaining_parts.duplicate(), "protect": maxf(0.0, actor.protected_until - now), "dead": maxf(0.0, actor.dead_until - now), "charging": charge_starts.has(actor.actor_id), "charge": _charge_fraction(float(charge_starts.get(actor.actor_id, now))), "alts": PackedStringArray(loadouts.get(actor.actor_id, PackedStringArray())), "seat": maxf(0.0, actor.seated_until - now), "ks": streak, "keys": _keys_fired(actor), "munch": maxf(0.0, float(actor.get_meta("munchies_until", 0.0)) - now)})
 		people.back()["roof_warp"] = int(actor.get_meta("roof_warp", 0))
 		people.back()["poisoned"] = actor.poisoned
 		if not actor.is_bot:
@@ -4002,11 +4169,15 @@ func _apply_snapshot(state: Dictionary, force_snap: bool = false) -> void:
 			held_bodies[id] = held
 		if actor.weapon_kind != data.w or actor.remaining_parts != PackedStringArray(data.parts):
 			actor.set_weapon(data.w, PackedStringArray(data.parts))
+		var held_prop: RumblePickup = pickups.get(held)
+		if held_prop and held_prop.kind == "keyboard" and held_prop.keys_fired != int(data.get("keys", 0)):
+			held_prop.show_keys_fired(int(data.get("keys", 0)))
 		if not actor.is_local:
 			actor.set_meta("charging", bool(data.get("charging", false)))
 			actor.set_meta("charge_progress", float(data.get("charge", 0.0)))
 		loadouts[id] = LoadoutRules.sanitize(data.get("alts", []))
 		actor.seated_until = _now() + float(data.get("seat", 0.0))
+		actor.set_meta("munchies_until", _now() + float(data.get("munch", 0.0)))
 		var snap := force_snap or fresh or map_changed or new_round or revived or warped or previous_phase == "setup" and phase != "setup"
 		if snap or not actor.is_local or int(state.frame) > local_pose_frame:
 			var rig: Array = Actor.ActiveRagdoll.unpack_pose(data.rig) if data.rig is PackedByteArray else data.rig

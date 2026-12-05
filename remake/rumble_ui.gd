@@ -877,7 +877,7 @@ func _build_supply_form(parent: Control) -> void:
 	for kind: String in LoadoutRules.locker_kinds():
 		var row := _box(page, true)
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var item := _label(row, kind.to_upper(), 15, MUTED)
+		var item := _label(row, LoadoutRules.item_label(kind), 15, MUTED)
 		item.custom_minimum_size.x = 90
 		var info := _box(row)
 		info.size_flags_vertical = Control.SIZE_SHRINK_CENTER

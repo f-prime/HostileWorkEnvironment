@@ -9,7 +9,7 @@ const LAYER := 32
 const SPEED := 3.6
 const ATTACK_RANGE := 1.15
 const ATTACK_DAMAGE := 7.0
-const ATTACK_RECOVERY := 0.85
+const ATTACK_RECOVERY := 1.2
 const LIFETIME := 30.0
 const MODEL_SCALE := 0.62
 ## Hits needed to knock one out.

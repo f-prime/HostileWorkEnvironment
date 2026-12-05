@@ -90,7 +90,7 @@ func _run() -> void:
 	for id: int in game.actors:
 		game.loadouts[id] = PackedStringArray()
 
-	check(Array(LoadoutRules.locker_kinds()) == ["chair", "monitor", "desk", "table"], "locker lists only items that have an alt to pick")
+	check(Array(LoadoutRules.locker_kinds()) == ["chair", "keyboard", "monitor", "desk", "table", "smoke_break"], "locker lists only items that have an alt to pick")
 
 	game._begin_round()
 	var chair: Vector3 = actor.position
