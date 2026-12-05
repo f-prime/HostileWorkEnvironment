@@ -2,6 +2,10 @@ extends Node3D
 ## Authoritative force-driven rig. Transforms are written only for teleports or replicas.
 
 const PELVIS_HEIGHT := 0.80
+const CROUCH_DROP := 0.43
+var low := false
+var knee_slide := false
+var _standing_clearance := BoxShape3D.new()
 # Ground traction in m/s². Counter-strafing bites harder than a normal start.
 const GROUND_ACCEL := 50.0
 const GROUND_BRAKE := 115.0
@@ -49,6 +53,7 @@ var rifle_active := false
 
 
 func build(actor: Node3D, authoritative: bool) -> void:
+	_standing_clearance.size = Vector3(0.52, CROUCH_DROP, 0.45)
 	_movement_shape.radius = 0.34
 	_movement_shape.height = 1.68 - STEP_CLEARANCE
 	_arm_clearance.size = Vector3(0.76, 0.42, 0.50)
@@ -270,7 +275,9 @@ func slide_motion(pelvis_position: Vector3, motion: Vector3, excluded: Array[RID
 	query.margin = 0.004
 	# Leave room below the capsule for ordinary steps; the physical legs
 	# still collide with treads and small loose pieces.
-	var core := pelvis_position + Vector3.UP * (STEP_CLEARANCE + _movement_shape.height * 0.5 - PELVIS_HEIGHT)
+	var drop := CROUCH_DROP if low else 0.0
+	_movement_shape.height = 1.68 - STEP_CLEARANCE - drop
+	var core := pelvis_position + Vector3.UP * (STEP_CLEARANCE + _movement_shape.height * 0.5 - PELVIS_HEIGHT + drop)
 	var aim := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
 	var shoulder := pelvis_position + Vector3.UP * 0.61
 	var boundaries := [
@@ -344,6 +351,20 @@ func _clears_contacts(motion: Vector3, normals: Array[Vector3]) -> bool:
 	return true
 
 
+func can_stand() -> bool:
+	var pelvis := bodies[0].global_position
+	var excluded := movement_exclusions()
+	var floor_y := support_floor(pelvis, Vector3.ZERO, excluded)
+	if floor_y == -INF:
+		floor_y = pelvis.y - PELVIS_HEIGHT + CROUCH_DROP
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _standing_clearance
+	query.transform.origin = Vector3(pelvis.x, floor_y + 1.68 - CROUCH_DROP * 0.5, pelvis.z)
+	query.collision_mask = 1 | 2 | 4
+	query.exclude = excluded
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+
+
 func support_floor(origin: Vector3, wish: Vector3, excluded: Array[RID]) -> float:
 	var space := get_world_3d().direct_space_state
 	var ground_y := -INF
@@ -354,7 +375,8 @@ func support_floor(origin: Vector3, wish: Vector3, excluded: Array[RID]) -> floa
 		var query := PhysicsRayQueryParameters3D.create(start, start + Vector3.DOWN * 1.55, 1 | 4, excluded)
 		var hit := space.intersect_ray(query)
 		if not hit.is_empty() and Vector3(hit.normal).y > WALKABLE_NORMAL_Y:
-			if probe == 1 and float(hit.position.y) > origin.y - PELVIS_HEIGHT + STEP_CLEARANCE + 0.04:
+			var pelvis_height := PELVIS_HEIGHT - (CROUCH_DROP if low else 0.0)
+			if probe == 1 and float(hit.position.y) > origin.y - pelvis_height + STEP_CLEARANCE + 0.04:
 				continue
 			ground_y = maxf(ground_y, hit.position.y)
 	return ground_y
@@ -383,7 +405,8 @@ func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, rid
 	var support := 0.0
 	if grounded:
 		in_jump = false
-		support = clampf((ground_y + deck + PELVIS_HEIGHT - pelvis.global_position.y) * 110.0 - pelvis.linear_velocity.y * 18.0 + 9.8, 0.0, 85.0)
+		var height := PELVIS_HEIGHT - (CROUCH_DROP if low else 0.0)
+		support = clampf((ground_y + deck + height - pelvis.global_position.y) * 110.0 - pelvis.linear_velocity.y * 18.0 + 9.8, -25.0 if low else 0.0, 85.0)
 	if jump_buffer > 0.0 and coyote > 0.0:
 		# A late ledge jump or buffered landing jump gets the same upward kick.
 		var kick := JUMP_SPEED - minf(0.0, pelvis.linear_velocity.y)
@@ -414,6 +437,10 @@ func step(delta: float, wish: Vector3, yaw: float, jump: bool, motors: bool, rid
 		var pitch := 0.0
 		if riding:
 			pitch = -0.85 if i in [3, 4, 5, 6] else 0.0
+		elif low and i >= 7:
+			pitch = 1.05 if i in [7, 9] else -1.1
+			if knee_slide and i in [9, 10]:
+				pitch -= 0.45
 		elif i >= 7:
 			pitch = sin(phase + (PI if i >= 9 else 0.0)) * stride * 0.48
 		elif i >= 3:

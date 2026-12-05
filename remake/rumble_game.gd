@@ -1551,9 +1551,9 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			charge_starts.erase(id)
 			attack_ready[id] = now + RIFLE_RECOVERY
 			actor.protected_until = 0.0
-			var direction := actor.get_aim_direction()
-			var origin := actor.camera.global_position
-			var rifle_sight := _aim_query(actor, 75.0)
+			var direction := actor.shot_direction()
+			var origin := actor.interaction_eye()
+			var rifle_sight := _aim_query(actor, 75.0, direction)
 			var at: Vector3 = rifle_sight.get("position", origin + direction * 75.0)
 			var rifle_supply := _pickup_for(rifle_sight.get("collider")) if not rifle_sight.is_empty() else null
 			if rifle_supply and rifle_supply.holder_id != 0 and rifle_supply.holder_id != id:
@@ -1668,7 +1668,7 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				actor.set_meta("last_release", release_id)
 			var spec := Catalog.component(actor.weapon_kind, component_id)
 			var charge := 0.0 if prop.kind == "helicopter_key" or component_id == "memo" else clampf(elapsed / Catalog.FULL_CHARGE_SECONDS, 0.0, 1.0)
-			var direction := actor.get_aim_direction()
+			var direction := actor.shot_direction() if component_id == "memo" else actor.get_aim_direction()
 			var source := prop.component_world_transform(component_id)
 			var release := Transform3D(source.basis, source * spec.bounds.get_center())
 			var whole := prop.throws_whole(component_id)
@@ -1950,9 +1950,10 @@ func _actor_for(collider: Object) -> RumbleActor:
 	return collider.get_meta("actor") as RumbleActor if collider is Node and collider.has_meta("actor") else null
 
 
-func _aim_query(actor: RumbleActor, distance: float) -> Dictionary:
+func _aim_query(actor: RumbleActor, distance: float, direction := Vector3.ZERO) -> Dictionary:
 	var origin := actor.interaction_eye()
-	var direction := actor.get_aim_direction()
+	if direction.is_zero_approx():
+		direction = actor.get_aim_direction()
 	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * distance, 1 | 2 | 4 | RumblePickup.HELD_SHIELD_LAYER)
 	query.exclude = actor.collision_rids()
 	# Never let your own carried furniture block your aiming ray.
@@ -3607,6 +3608,7 @@ func _snapshot(incremental: bool = false) -> Dictionary:
 		people.back()["grabbed"] = actor.grapple_holder
 		if not actor.is_bot:
 			people.back()["movement"] = {"input_tick": actor.last_input_tick, "grounded": actor.is_on_floor(), "staggered": actor._rig.stagger > 0.0,
+				"low": actor._rig.low, "slide_direction": actor.slide_direction if actor._rig.knee_slide else Vector3.ZERO,
 				"jumping": actor._rig.in_jump, "jump_buffer": actor._rig.jump_buffer, "coyote": actor._rig.coyote}
 	for owner_id: int in planes:
 		var plane: PaperPlane = planes[owner_id]

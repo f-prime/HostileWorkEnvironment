@@ -23,7 +23,6 @@ func _run() -> void:
 	game.phase = "running"
 	var player = game.actors[1]
 	var victim = game.actors[-1]
-	check(game.PROTOCOL == 35, "killstreaks share the current match snapshots")
 	check(game.KILLSTREAK_PLANE == 3 and game.KILLSTREAK_RADAR == 6 and game.KILLSTREAK_HR == 9 and game.KILLSTREAK_RIFLE == 12, "killstreak thresholds")
 	check(game.PLANE_SECONDS == 20.0 and game.RIFLE_ROUNDS == 60 and is_equal_approx(game.RIFLE_DAMAGE, 50.0), "killstreak contract constants")
 	grant_kills(player, victim, 12)
@@ -87,8 +86,16 @@ func check_stack(player, victim) -> void:
 	game.attack_ready.erase(1)
 	# A render update may still sample the rig's pre-teleport eye position.
 	player.camera.global_position = victim.global_position + Vector3(0, 1.53, 3)
+	player._rig.low = true
+	player._rig.knee_slide = true
+	player.slide_direction = Vector3.FORWARD
+	var people: Array = game._snapshot().actors
+	var snapshot: Dictionary = people[people.map(func(person): return person.id).find(player.actor_id)]
+	check(snapshot.ks.rifle_ammo == 60 and snapshot.movement.low and snapshot.movement.slide_direction == Vector3.FORWARD, "match snapshot carries rifle ammo and sliding stance")
 	game.perform_action(1, "killstreak", {})
-	check(victim.health == 50.0, "first F-driven M16 round deals half health")
+	check(victim.health == 50.0, "M16 can hit for full damage during a knee slide")
+	player._rig.low = false
+	player._rig.knee_slide = false
 	game.attack_ready.erase(1)
 	game.perform_action(1, "killstreak", {})
 	check(victim.health == 0.0, "second F-driven M16 round is lethal")

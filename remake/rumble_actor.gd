@@ -7,6 +7,13 @@ const Personnel = preload("res://remake/personnel.gd")
 const ActiveRagdoll = preload("res://remake/active_ragdoll.gd")
 const WALK_SPEED := 4.8
 const RUN_SPEED := ActiveRagdoll.RUN_SPEED
+const SLIDE_SPEED := RUN_SPEED * 1.05
+const SLIDE_DISTANCE := 4.0
+var slide_direction := Vector3.ZERO
+var _slide_start := Vector3.ZERO
+var _slide_time := 0.0
+var _ctrl_held := false
+var _slide_consumed := false
 const VIEW_INPUT_LIMIT := 12
 const VIEW_STALE_SECONDS := 0.25
 const MAX_VIEW_LEAD := 0.95
@@ -337,26 +344,58 @@ func _wish_velocity(input: Dictionary) -> Vector3:
 	var wish := Basis(Vector3.UP, aim_yaw) * Vector3(move.x, 0, move.y)
 	if riding:
 		return wish * 12.0
+	if _rig.knee_slide:
+		return slide_direction * SLIDE_SPEED
+	if _rig.low:
+		return wish * WALK_SPEED * 0.5
 	wish *= RUN_SPEED if bool(input.get("sprint", false)) else WALK_SPEED
 	return wish * 0.45 if grapple_target != 0 else wish
+
+
+func _update_stance(delta: float, enabled: bool) -> void:
+	var held := bool(_motor_input.get("slide", false))
+	var pressed := held and not _ctrl_held
+	_ctrl_held = held
+	if not held:
+		_slide_consumed = false
+	if not enabled:
+		_rig.low = false
+		_rig.knee_slide = false
+		return
+	var forward := Basis(Vector3.UP, aim_yaw) * Vector3.FORWARD
+	var move: Vector2 = _motor_input.get("move", Vector2.ZERO)
+	if pressed and not _rig.low and _rig.grounded and _motor_input.get("sprint", false) and move.y < 0.0 and velocity.dot(forward) > WALK_SPEED:
+		_rig.knee_slide = true
+		slide_direction = forward
+		_slide_start = _rig.bodies[0].global_position
+		_slide_time = 0.0
+	if _rig.knee_slide:
+		_slide_time += delta
+		var distance := (_rig.bodies[0].global_position - _slide_start).dot(slide_direction)
+		if distance >= SLIDE_DISTANCE or _slide_time > SLIDE_DISTANCE / SLIDE_SPEED + 0.12 or not _rig.grounded:
+			_rig.knee_slide = false
+			_slide_consumed = held
+	var wants_low := _rig.knee_slide or (held and not _slide_consumed and _rig.grounded)
+	_rig.low = wants_low or (_rig.low and not _rig.can_stand())
 
 
 func _physics_process(delta: float) -> void:
 	if at_workstation:
 		return
 	if simulation_enabled:
-		var wish := _wish_velocity(_motor_input)
 		var jump := bool(_motor_input.get("jump", false))
 		var now := Time.get_ticks_msec() * 0.001
 		var can_jump := grapple_holder == 0 and grapple_target == 0 and not riding \
 			and seated_until <= now and not bool(_motor_input.get("plane_control", false))
 		var motors := not piloting and motor_enabled and health > 0.0 and dead_until <= now
+		_update_stance(delta, motors and can_jump)
+		var wish := _wish_velocity(_motor_input)
 		var jump_edge := jump and not _jump_held
 		if _motor_input.has("jump_tick"):
 			var edge := int(_motor_input.jump_tick)
 			jump_edge = edge > _last_jump_tick
 			_last_jump_tick = maxi(edge, _last_jump_tick)
-		_rig.step(delta, wish, aim_yaw, jump_edge, motors, riding, aim_pitch, can_jump)
+		_rig.step(delta, wish, aim_yaw, jump_edge, motors, riding, aim_pitch, can_jump and not _rig.low)
 		last_input_tick = int(_motor_input.get("input_tick", last_input_tick))
 		_jump_held = jump
 	else:
@@ -405,6 +444,9 @@ func capture_physics() -> Array:
 
 func apply_physics(states: Array, snap: bool = false, sample_time := 0.0, movement: Dictionary = {}) -> void:
 	if not simulation_enabled and is_instance_valid(_rig):
+		_rig.low = movement.get("low", false)
+		slide_direction = movement.get("slide_direction", Vector3.ZERO)
+		_rig.knee_slide = not slide_direction.is_zero_approx()
 		_rig.receive(states, snap, sample_time)
 		if snap:
 			_sync_root()
@@ -433,6 +475,13 @@ func get_aim_direction() -> Vector3:
 	return (Basis(Vector3.UP, aim_yaw) * Basis(Vector3.RIGHT, aim_pitch) * Vector3.FORWARD).normalized()
 
 
+func shot_direction() -> Vector3:
+	var cone := deg_to_rad(0.2 if _rig.low and not _rig.knee_slide else 0.8)
+	var offset := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * tan(cone)
+	var aim := Basis(Vector3.UP, aim_yaw) * Basis(Vector3.RIGHT, aim_pitch)
+	return (aim * Vector3(offset.x, offset.y, -1.0)).normalized()
+
+
 func punch_arm_pose() -> Transform3D:
 	var direction := get_aim_direction()
 	var shoulder := _rig.bodies[5].to_global(Vector3.UP * 0.12)
@@ -447,6 +496,10 @@ func set_pose(pos: Vector3, yaw: float, pitch: float) -> void:
 	aim_pitch = clampf(pitch, -1.45, 1.45)
 	rotation.y = aim_yaw
 	if is_instance_valid(_rig):
+		_ctrl_held = false
+		_slide_consumed = false
+		_rig.low = false
+		_rig.knee_slide = false
 		_rig.teleport(pos, yaw)
 	_camera_position = pos + Vector3.UP * 1.53
 	_rifle_pose_valid = false

@@ -15,7 +15,7 @@ func check(condition: bool, label: String) -> void:
 		failures += 1
 
 
-func box(pos: Vector3, size: Vector3, tilt: float = 0.0) -> void:
+func box(pos: Vector3, size: Vector3, tilt: float = 0.0) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -25,6 +25,7 @@ func box(pos: Vector3, size: Vector3, tilt: float = 0.0) -> void:
 	root.add_child(body)
 	body.position = pos
 	body.rotation.z = tilt
+	return body
 
 
 func frames(count: int, input: Dictionary = {}) -> void:
@@ -49,6 +50,32 @@ func run() -> void:
 	print("Idle feet: ", actor.global_position, " up: ", state[0][0].basis.y)
 	check(actor.global_position.distance_to(Vector3.ZERO) < 0.35 and state[0][0].basis.y.y > 0.9, "10s upright idle")
 	check(state.size() == 11 and actor.collision_rids().size() == 11, "11 collidable rigid limbs")
+	var standing_eye := actor.grapple_eye().y
+	await frames(60, {"slide": true})
+	check(actor._rig.low and actor.grapple_eye().y < standing_eye - 0.2, "holding Ctrl physically lowers the head")
+	var largest_error := 0.0
+	for i in 100:
+		largest_error = maxf(largest_error, actor.shot_direction().angle_to(actor.get_aim_direction()))
+	check(largest_error <= deg_to_rad(0.201), "crouched shots stay in the precision cone")
+	var ceiling := box(Vector3(0, 1.47, 0), Vector3(2, 0.1, 2))
+	await frames(3, {"slide": true})
+	await frames(3)
+	check(actor._rig.low, "releasing crouch under a low ceiling waits for clearance")
+	ceiling.queue_free()
+	await frames(40, {"sprint": true, "move": Vector2.UP})
+	check(not actor._rig.low, "releasing Ctrl stands up")
+	var slide_at := actor.position
+	var sliding := {"sprint": true, "move": Vector2.UP, "slide": true}
+	await frames(8, sliding)
+	check(actor._rig.knee_slide and actor._wish_velocity(sliding).is_equal_approx(Vector3.FORWARD * Actor.RUN_SPEED * 1.05), "sprint into Ctrl targets 105% sprint speed")
+	sliding.yaw = PI / 2.0
+	sliding.move = Vector2.ZERO
+	await frames(1, sliding)
+	check(actor.shot_direction().angle_to(actor.get_aim_direction()) <= deg_to_rad(0.801), "can aim a shot while sliding")
+	await frames(60, sliding)
+	check(not actor._rig.low and absf(actor.position.z - slide_at.z + Actor.SLIDE_DISTANCE) < 0.8, "slide keeps its heading and ends standing after four meters with Ctrl held")
+	actor.set_pose(Vector3.ZERO, 0.0, 0.0)
+	await frames(60)
 	var idle_view_position: Vector3 = actor._view.position
 	var idle_view_rotation: Vector3 = actor._view.rotation
 	await frames(3, {"move": Vector2.RIGHT})
