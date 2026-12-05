@@ -33,10 +33,12 @@ void fragment() {
 		float coral = step(0.0,p.y) * step(p.y, 0.9 + 0.6*sin(p.x*2.2)) * (1.0-smoothstep(0.14,0.24,branch));
 		col = mix(col, vec3(0.95,0.19,0.31),coral);
 	} else if (scene == 2) {
-		// Counterphase panels race around the room without a full-screen flash.
+		// Flash a narrow band across each panel; adjacent panels alternate.
 		float panel_phase = mod(floor(p.x / 2.0) + floor(p.y / 2.0), 2.0) * 0.5;
-		float pulse = gentle ? 0.55 : step(0.5, fract(panel_phase + p.x*0.035 - clock*2.9));
-		col = mix(vec3(0.045),vec3(1.12),pulse);
+		float sweep = fract(panel_phase + p.x*0.48 + p.y*0.23 - clock*6.0);
+		float glint = smoothstep(0.0,0.035,sweep) * (1.0-smoothstep(0.055,0.10,sweep));
+		float base = mix(0.13,0.76,panel_phase*2.0);
+		col = vec3(gentle ? 0.55 : mix(base,1.0-base,glint));
 	} else if (scene == 3) {
 		float heat = sin(p.x*2.2 + sin(p.y*2.0-clock*3.0)) + sin(p.x*3.9-p.y*1.4+clock);
 		col = mix(vec3(0.13,0.008,0.015),vec3(1.25,0.18,0.006),smoothstep(-1.0,0.8,heat));
