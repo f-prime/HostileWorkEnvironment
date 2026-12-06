@@ -9,7 +9,7 @@ This document describes the current `res://remake/Rumble.tscn` implementation, n
 3. Grab a highlighted physical furnishing or recover disarmed debris with `E`.
 4. Tap left mouse to throw the next visible component on release, or hold it for up to 0.5 seconds for more power. Hold right mouse to focus: the field of view narrows by 20%, and releasing it returns to the standard view without interrupting charge.
 5. Shove at close range, then score KOs and rearm.
-6. Respawn after a KO, review the standings, and continue into the next round automatically.
+6. Respawn after a KO, review the performance evaluation, and continue into the next round automatically.
 
 The 33 catalog kinds are authored component assemblies. Each successful throw removes exactly the next component in recipe order from the physical assembly. A component may contain several meshes, such as a chair arm plus its support. Remaining component IDs, not an independent ammo counter, define inventory, geometry, collision, and replicated state. The actor/pickup `ammo` name is a getter-only alias for `remaining_parts.size()`. Ordinary fired pieces remain physical debris and can be recovered once disarmed.
 
@@ -47,7 +47,7 @@ Firing or shoving ends the actor's protection. Damage does not hurt its current 
 
 The unkillable, non-combatant **Floor Manager** patrols during regulation and overtime, sweeping up settled dropped furniture and disarmed projectile debris. Objective items and reserved power tools remain available. The manager is server-owned and replicated, but does not occupy an employee slot.
 
-Live standings and recap show names, scores, and deaths. The recap includes the employee award and Leave/Settings controls. The next round starts automatically. Display ordering uses score, then fewer deaths and name, but tied top scores still count as a draw, not a death-count tiebreak victory.
+The live performance evaluation and recap show names, scores, and deaths. The recap includes the employee award and Leave/Settings controls. The next round starts automatically. Display ordering uses score, then fewer deaths and name, but tied top scores still count as a draw, not a death-count tiebreak victory.
 
 ## Killstreaks And Minimap
 
@@ -204,7 +204,7 @@ remake/
   rumble_projectile.gd          CCD rigid pieces, contact delivery, disarming, debris
   rumble_paper_plane.gd         Pilotable paper airplane, camera, grenade timer
   rumble_effects.gd             Cosmetic combat effects
-  rumble_ui.gd                  Lobby, HUD, circular minimap, ability bar, standings, recap
+  rumble_ui.gd                  Lobby, HUD, circular minimap, ability bar, performance evaluation, recap
 scripts/ui/session_menu.gd      Shared local menu, settings, rebinding
 scripts/audio/game_audio.gd     Shared audio playback
 tests/remake_*.gd               Gameplay, network, drops, endurance, capture checks

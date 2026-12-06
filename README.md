@@ -50,7 +50,7 @@ In a desktop browser, click inside the waiting room or arena when you see **Clic
 
 In a match, the equipment diagram shows the actual pieces still attached. The
 peach-colored piece goes next: [holding the desk](docs/office-art/desk-held.jpg)
-and [after throwing its drawer](docs/office-art/desk-throw.jpg). Hold the standings
+and [after throwing its drawer](docs/office-art/desk-throw.jpg). Hold the review
 binding (Tab by default) for scores and a reminder of your controls.
 
 Open the project in Godot 4.7.1 and run the project, or launch from the repository root:
@@ -125,7 +125,7 @@ Default controller labels use the Xbox/Godot convention; physical labels vary by
 | Activate killstreak (otherwise shove) | `F` | Right shoulder |
 | Hold to aim / fire the helicopter’s right pod | Right mouse | Left trigger |
 | Shove fallback | Left mouse when empty-handed | Right shoulder when no streak is banked |
-| Hold standings | `Tab` | Back / View |
+| Hold review | `Tab` | Back / View |
 | Menu | `Esc` | Start / Menu |
 
 Settings provides separate keyboard/mouse and controller rebinding for gameplay actions, conflict rejection, and restore defaults. Right-stick look is read directly and is not remappable through that action UI; there is no dedicated controller-look sensitivity setting. Start opens the menu. The `shove` binding is contextual: `F` / right shoulder activates the highest banked killstreak, then drives its active plane, M16, or HR marking; with nothing banked or active it shoves. With empty hands, `attack` grapples a nearby employee, while `shove` punches or falls back to the usual shove. Gameplay hints reflect current bindings; the HUD identifies the next piece, remaining count, and active reward.

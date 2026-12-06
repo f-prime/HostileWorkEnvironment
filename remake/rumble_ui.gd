@@ -608,15 +608,15 @@ func _refresh_bindings() -> void:
 	_charge_binding = _binding("charged_throw", "RMB")
 	var shove := _binding("shove", "F")
 	var grab := _binding("interact", "E")
-	var standings := _binding("scoreboard", "TAB")
+	var review := _binding("scoreboard", "TAB")
 	var movement := "/".join([_binding("move_forward", "W"), _binding("move_left", "A"), _binding("move_back", "S"), _binding("move_right", "D")])
 	if touch_hints:
 		movement = "LEFT STICK"
 	if using_controller and movement == "LEFT STICK/LEFT STICK/LEFT STICK/LEFT STICK":
 		movement = "LEFT STICK"
 	_lobby_controls.text = "%s move     %s jump     %s killstreak / shove" % [movement, _binding("jump", "SPACE"), shove]
-	_hud_controls.text = "%s GRAB / DROP     %s KILLSTREAK / SHOVE     %s STANDINGS" % [grab, shove, standings]
-	_board_controls.text = "%s / BACK TO WORK" % standings
+	_hud_controls.text = "%s GRAB / DROP     %s KILLSTREAK / SHOVE     %s REVIEW" % [grab, shove, review]
+	_board_controls.text = "%s / BACK TO WORK" % review
 	_weapon_hint.text = THROW_HINT % [_attack_binding, WeaponCatalog.FULL_CHARGE_SECONDS, _charge_binding]
 
 
@@ -734,7 +734,7 @@ func _build_reports() -> void:
 	_button(actions, "SETTINGS", func() -> void: settings_requested.emit())
 	_scoreboard = _panel(_root)
 	var board := _box(_scoreboard)
-	_label(board, "Standings", 26)
+	_label(board, "Performance Evaluation", 22)
 	_scoreboard_rows = _table(board)
 	_lobby_controls = _wrap(_label(board, "", 12, MUTED))
 	_hud_controls = _wrap(_label(board, "", 12, MUTED))
@@ -1328,7 +1328,7 @@ func show_results(entries: Array, headline: String, countdown: float) -> void:
 	_fill_rows(_results_rows, ordered)
 	_awards.text = ""
 	if not ordered.is_empty():
-		_awards.text = "EMPLOYEE OF THE SHIFT / %s" % str(ordered[0].name).left(24)
+		_awards.text = "EMPLOYEE OF THE MONTH / %s" % str(ordered[0].name).left(24)
 
 
 func set_scoreboard(entries: Array, visible: bool) -> void:

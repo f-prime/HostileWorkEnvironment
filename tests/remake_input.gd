@@ -80,12 +80,12 @@ func bindings(standings_key: Key) -> void:
 		check(found, "InputMap physical binding: " + action)
 		var caption := OS.get_keycode_string(expected[action])
 		check(caption in game.menu._binding_buttons[action][0].text, "settings binding: " + action)
-	var label := OS.get_keycode_string(standings_key).to_upper()
+	var label := OS.get_keycode_string(standings_key).to_upper().replace(" - PHYSICAL", "").replace(" (PHYSICAL)", "")
 	# Godot 4.7 describes letter keys as "W - Physical", older builds use parentheses.
 	var hud: String = game.ui._hud_controls.text.replace(" - PHYSICAL", "").replace(" (PHYSICAL)", "")
 	var board: String = game.ui._board_controls.text.replace(" - PHYSICAL", "").replace(" (PHYSICAL)", "")
 	var lobby: String = game.ui._lobby_controls.text.replace(" - PHYSICAL", "").replace(" (PHYSICAL)", "")
-	check(label + " STANDINGS" in hud, "HUD reflects persisted/captured standings binding: " + hud)
+	check(label + " REVIEW" in hud, "HUD reflects persisted/captured review binding: " + hud)
 	check(board == label + " / BACK TO WORK", "scoreboard reflects binding: " + board)
 	check("W/A/S/D" in lobby and "E GRAB" in hud, "orientation reflects physical movement/grab: " + lobby)
 	for action: String in ["attack", "charged_throw"]:
