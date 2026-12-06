@@ -198,6 +198,12 @@ class MiniMap extends Control:
 	var _center := Vector2(94.0, 94.0)
 	var _radius := 86.0
 	var _scale := 2.78
+	const PING_SECONDS := 4.0
+	const PING_FLASH_SECONDS := 0.9
+	var _ping_seq := -1
+	var _ping_age := INF
+	var _sweep := 0.0
+	var _flash := 0.0
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -209,7 +215,7 @@ class MiniMap extends Control:
 		_scale = _radius / sqrt(25.0 * 25.0 + 18.0 * 18.0)
 		queue_redraw()
 
-	func update_map(map_obstacles: Array[Dictionary], level: float, position: Vector3, yaw: float, enemy_pings: Array[Vector3]) -> void:
+	func update_map(map_obstacles: Array[Dictionary], level: float, position: Vector3, yaw: float, enemy_pings: Array[Vector3], ping_seq: int = -1) -> void:
 		obstacles = map_obstacles
 		floor_y = level
 		player_position = position
@@ -218,6 +224,19 @@ class MiniMap extends Control:
 		for ping: Vector3 in enemy_pings:
 			if floor_for(ping.y) == level:
 				pings.append(ping)
+		if ping_seq != _ping_seq:
+			_ping_seq = ping_seq
+			_ping_age = 0.0
+			_sweep = 0.0
+			_flash = 1.0
+		queue_redraw()
+
+	func _process(delta: float) -> void:
+		if not visible:
+			return
+		_ping_age = minf(PING_FLASH_SECONDS, _ping_age + delta)
+		_flash = maxf(0.0, _flash - delta * 2.0)
+		_sweep = fposmod(_sweep + delta / PING_SECONDS, 1.0)
 		queue_redraw()
 
 	func _point(position: Vector3) -> Vector2:
@@ -240,19 +259,30 @@ class MiniMap extends Control:
 				inside = inside and corner.distance_to(_center) <= _radius
 			if inside:
 				draw_colored_polygon(corners, Color("b7ad92"))
+		var sweep_angle := _sweep * TAU - PI * 0.5
+		var sweep_tip := _center + Vector2(cos(sweep_angle), sin(sweep_angle)) * _radius
+		draw_line(_center, sweep_tip, Color(MAP_PAPER, 0.34), 1.5)
+		draw_arc(_center, _radius * 0.985, sweep_angle - 0.5, sweep_angle, 12, Color(MAP_PAPER, 0.18), 3.0, true)
+		var flash := clampf(1.0 - _ping_age / PING_FLASH_SECONDS, 0.0, 1.0)
 		for ping: Vector3 in pings:
 			if floor_for(ping.y) != floor_y:
 				continue
 			var marker := _point(ping)
-			if marker.distance_to(_center) <= _radius - 3.0:
-				draw_circle(marker, 4.0, Color("ef8247"))
-				draw_arc(marker, 6.0, 0, TAU, 20, Color("ef8247"), 1.0, true)
+			if marker.distance_to(_center) > _radius - 3.0:
+				continue
+			if flash > 0.0:
+				var ring := 4.0 + 18.0 * (1.0 - flash)
+				draw_arc(marker, ring, 0, TAU, 24, Color(0.94, 0.51, 0.28, flash * 0.9), 2.0, true)
+			draw_circle(marker, 4.0, Color("ef8247"))
+			draw_arc(marker, 6.0, 0, TAU, 20, Color("ef8247"), 1.0, true)
 		var player_point := _point(player_position)
 		var facing := Vector2(-sin(player_yaw), -cos(player_yaw))
 		var tip := player_point + facing * 10.0
 		var side := facing.orthogonal() * 5.0
 		draw_colored_polygon(PackedVector2Array([tip, player_point - facing * 5.0 + side, player_point - facing * 5.0 - side]), MAP_PAPER)
 		draw_arc(_center, _radius, 0, TAU, 64, Color(MAP_PAPER, 0.85), 2.0, true)
+		if _flash > 0.0:
+			draw_arc(_center, _radius, 0, TAU, 64, Color(MAP_PAPER, _flash * 0.7), 3.0, true)
 		draw_string(ThemeDB.fallback_font, _center + Vector2(-12, -_radius + 14), "N", HORIZONTAL_ALIGNMENT_CENTER, -1, 10, MAP_PAPER)
 
 
@@ -713,6 +743,7 @@ func _build_hud() -> void:
 	_place(_crosshair, Vector2(0.5, 0.5), Vector2(0.5, 0.5), Vector4(-32, -32, 32, 32))
 	_minimap = MiniMap.new()
 	_minimap.name = "MiniMap"
+	_minimap.visible = false
 	_hud.add_child(_minimap)
 	_killstreak_bar = KillstreakBar.new()
 	_killstreak_bar.name = "KillstreakBar"
@@ -1256,6 +1287,7 @@ func update_hud(state: Dictionary) -> void:
 	if int(streak.get("hr_targets", 0)) > 0:
 		status.append("HR TARGETS %d" % int(streak.hr_targets))
 	var radar := float(state.get("radar_remaining", 0.0))
+	_minimap.visible = radar > 0.0
 	if radar > 0.0:
 		status.append("CAMERAS %02d" % ceili(radar))
 	if int(streak.get("kills", 0)) > 0:
@@ -1294,10 +1326,10 @@ func update_killstreaks(available_tiers: Array[int], active_tiers: Array[int], n
 	_killstreak_bar.set_state(available_tiers, active_tiers, next)
 
 
-func update_minimap(arena: RumbleArena, position: Vector3, yaw: float, enemy_pings: Array[Vector3] = []) -> void:
+func update_minimap(arena: RumbleArena, position: Vector3, yaw: float, enemy_pings: Array[Vector3] = [], ping_seq: int = -1) -> void:
 	var local_position := arena.to_local(position)
 	var floor_y := MiniMap.floor_for(local_position.y)
-	_minimap.update_map(arena.minimap_obstacles(floor_y), floor_y, local_position, yaw, enemy_pings)
+	_minimap.update_map(arena.minimap_obstacles(floor_y), floor_y, local_position, yaw, enemy_pings, ping_seq)
 
 
 func place_prompt(point: Vector2) -> void:

@@ -175,6 +175,7 @@ var _browser_mouse := preload("res://remake/browser_mouse_look.gd").new()
 var local_charge := -1.0
 var local_radar_pings: Array[Vector3] = []
 var local_radar_until := 0.0
+var local_radar_seq := 0
 var local_throw_ready := 0.0
 var last_jump_tick := -100
 var local_release_serial := 0
@@ -515,6 +516,7 @@ func leave_session(message: String = "") -> void:
 	local_pose_frame = -1
 	local_radar_pings.clear()
 	local_radar_until = 0.0
+	local_radar_seq += 1
 	local_throw_ready = 0.0
 	last_jump_tick = -100
 	for id: int in release_previews.keys():
@@ -897,6 +899,7 @@ func _reset_round_world() -> void:
 	_clear_desk_grenades()
 	local_radar_pings.clear()
 	local_radar_until = 0.0
+	local_radar_seq += 1
 	arena.set_felled_mask(0)
 	segway.park(actors, true)
 	local_throw_ready = 0.0
@@ -3612,6 +3615,7 @@ func radar_ping(positions: Array, duration: float) -> void:
 		if position is Vector3 and position.is_finite():
 			local_radar_pings.append(position)
 	local_radar_until = _now() + maxf(0.0, duration)
+	local_radar_seq += 1
 
 
 func _spawn_plane(id: int, position: Vector3, yaw: float, pitch: float, authoritative: bool) -> PaperPlane:
@@ -4124,7 +4128,7 @@ func _update_local_ui(delta: float) -> void:
 			map_pings = local_radar_pings
 		else:
 			local_radar_pings.clear()
-		ui.update_minimap(arena, actor.position, actor.aim_yaw, map_pings)
+		ui.update_minimap(arena, actor.position, actor.aim_yaw, map_pings, local_radar_seq)
 	if food_prompt or ride_prompt or not roof_action.is_empty() or grapple_prompt:
 		ui.place_prompt(get_viewport().get_visible_rect().size * Vector2(0.5, 0.80 if roof_action == "exit" else 0.6))
 	elif hovered_piece or hovered:
@@ -4402,6 +4406,7 @@ func _apply_snapshot(state: Dictionary, force_snap: bool = false) -> void:
 	if new_round:
 		local_radar_pings.clear()
 		local_radar_until = 0.0
+		local_radar_seq += 1
 		local_pose_frame = -1
 	var previous_phase := phase
 	round_number = state.round
