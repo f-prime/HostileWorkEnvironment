@@ -116,7 +116,7 @@ func _ready() -> void:
 	_refresh_geometry()
 
 
-## Hotkeys: keycaps already fired from the front key row, hidden one by one.
+## Key spraying: keycaps already fired from the front key row, hidden one by one.
 var keys_fired := 0
 
 

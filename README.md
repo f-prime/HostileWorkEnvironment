@@ -87,7 +87,7 @@ On the host, use `readlink /opt/hwe/current` to see the deployed revision, `jour
 - Face your monitor and press **Interact** to use it. **Slacquer → #general** opens first; **Powerups** lets you spend your two credits. **Esc / B** returns to free look and keeps your draft. At zero you stand beside your chair. Late arrivals during regulation spawn on the main floor; after the recap everyone returns to their desks.
 - One KO earns one point. A positive tied lead at time expiry triggers up to thirty seconds of overtime: take the outright lead to win. A remaining tie is a draw.
 - Players are always physical: eleven rigid bodies and ten limited joints form a force-driven active ragdoll. A KO disables its motors for three seconds, then resets the same bodies, not a separate corpse.
-- Every throw detaches the next authored piece at its actual physical source pose with inherited point velocity. Tap left mouse for a quick throw, or hold to charge and release to throw (full power at half a second). Hold right mouse for a slightly zoomed aiming view; release to return to hip throwing. Full-size rigid-body projectiles tumble, bounce, and remain as recoverable, disarmed debris when resting, with a 25-second lifetime.
+- Every throw detaches the next authored piece at its actual physical source pose with inherited point velocity. A quick tap throws immediately; holding left mouse for 0.15 seconds starts a charge, and release throws at up to full power 0.5 seconds later. A tap that lands during recovery queues one normal throw. Hold right mouse for a slightly zoomed aiming view; release to return to hip throwing. Full-size rigid-body projectiles tumble, bounce, and remain as recoverable, disarmed debris when resting, with a 25-second lifetime. Holding Attack with any keyboard sprays its keys one at a time; the empty carcass throws normally.
 - Grab office furnishings and landscaping from 438 authored assemblies. Your hands and carried items stop you from walking into walls or furniture and stay visible on contact. You can run over spent debris and still pick it up. Dropping releases the same object under gravity when there is room.
 - Shove nearby rivals at close range.
 - The unkillable Floor Manager patrols during rounds and sweeps up settled dropped furniture and disarmed debris, leaving objectives and reserved power tools available.
@@ -121,7 +121,7 @@ Default controller labels use the Xbox/Godot convention; physical labels vary by
 | Jump | `Space` | A |
 | Break free / Descend | `Ctrl` | B |
 | Grab / drop / swap / enter door / board or exit helicopter | `E` | X |
-| Tap to throw / hold to charge, release to throw / fire the helicopter’s left pod | Left mouse | Right trigger |
+| Tap to throw / hold 0.15 s then charge, release to throw / fire the helicopter’s left pod | Left mouse | Right trigger |
 | Activate killstreak (otherwise shove) | `F` | Right shoulder |
 | Hold to aim / fire the helicopter’s right pod | Right mouse | Left trigger |
 | Shove fallback | Left mouse when empty-handed | Right shoulder when no streak is banked |
@@ -145,7 +145,7 @@ python3 tools/run_remake_dedicated.py --clients 8
 
 Rendered input integration can also be checked with `python3 tools/run_remake_input.py` on an active Linux display. The wrapper isolates settings so the test cannot overwrite your controls.
 
-The primary runner runs the catalog, actor, furniture, projectile, keyboard, integration, navigation, replication, minimap geometry, floor manager, killstreak, visual-feedback, Atrium-surface, and roof suites. It isolates settings, bounds process lifetimes, and requires a zero exit, the expected pass marker, and no Godot errors. The dedicated runner checks protocol rejection, physical-state replication/lifecycle, killstreak snapshot state, and rosters with up to eight real client processes.
+The primary runner runs the catalog, actor, furniture, projectile, keyboard, integration, navigation, replication, minimap geometry, floor manager, killstreak, visual-feedback, hit/block feedback, Atrium-surface, and roof suites. It isolates settings, bounds process lifetimes, and requires a zero exit, the expected pass marker, and no Godot errors. The dedicated runner checks protocol rejection, physical-state replication/lifecycle, killstreak snapshot state, and rosters with up to eight real client processes.
 
 `tools/run_remake_tests.py` and older component/gameplay/drop/endurance checks are retained historical tests of retired kinematic contracts, not the primary acceptance suite or a promised passing command. Isolated joint-stress checks and sampled timing/RSS describe only those scenarios, not eight-human balance, WAN reliability, or commercial performance.
 

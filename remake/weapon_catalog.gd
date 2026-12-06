@@ -16,15 +16,6 @@ const DESK_GRENADES := ["smoke_grenade", "explosive_grenade"]
 const DESK_GRENADE_FUSE := 0.9
 const MOUNTED := ["mirror", "poster", "chart", "strip_light", "outlet", "ceiling_light"]
 const FULL_CHARGE_SECONDS := 0.5
-## Keyboard: a full-charge throw becomes a short-range key shotgun.
-const KEYBOARD_VOLLEY_CHARGE := 0.85
-const KEYBOARD_VOLLEY_SIZE := 10
-const KEYBOARD_VOLLEY_SPREAD_DEGREES := 8.0
-const KEYBOARD_VOLLEY_RECOVERY := 0.55
-const KEYBOARD_PELLET_DAMAGE := 2.0
-const KEYBOARD_PELLET_RANGE_FULL := 3.0
-const KEYBOARD_PELLET_RANGE_MIN := 12.0
-const KEYBOARD_PELLET_MIN_SCALE := 0.35
 const OBJECTIVE_ITEMS := ["helicopter_key", "cuck_chair"]
 const FOOD := {
 	"apple": {"heal": 20.0, "damage": 20.0, "respawn": 20.0, "throw_life": 30.0},
@@ -535,7 +526,7 @@ static func _build_recipe(kind: String) -> Dictionary:
 				_c("Mouthpiece", Vector3(0, 0.055, -0.065), 0.006, 0.02, STEEL, -1, Vector3(PI / 2, 0, 0)),
 				_c("Tip", Vector3(0, 0.055, 0.057), 0.0095, 0.006, AMBER, -1, Vector3(PI / 2, 0, 0))])])
 		"keycap":
-			# A single key fired by the keyboard's Hotkeys alt; never placed in the world.
+			# A single key sprayed from a held keyboard; never placed in the world.
 			return _finish("Keycap", PAPER, "plastic", [_part("key", "Keycap", "plastic", 0.01, [_b("Key", Vector3(0, 0.012, 0), Vector3(0.034, 0.024, 0.030), PAPER)])])
 		"yard_tire", "yard_wheel":
 			title = "Spare Tire" if kind == "yard_tire" else "Trailer Wheel"

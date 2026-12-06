@@ -68,6 +68,9 @@ const HR_BURN_SECONDS := 10.0
 const HR_BURN_TICKS := 10
 const RIFLE_ROUNDS := 60
 const RIFLE_DAMAGE := 50.0
+## Attack must be held this long before a throw starts charging. Shorter taps
+## throw one normal piece immediately, so rapid clicks never build power.
+const THROW_HOLD_DELAY := 0.15
 const BOT_NAMES := ["Pat from Payroll", "The Intern", "Reply All", "Lunch Thief", "Middle Management", "HR Representative", "Last-Minute Larry"]
 
 var arena: RumbleArena
@@ -173,6 +176,8 @@ var local_yaw := 0.0
 var local_pitch := 0.0
 var _browser_mouse := preload("res://remake/browser_mouse_look.gd").new()
 var local_charge := -1.0
+## Start time of a throw press that has not yet become a charge.
+var local_hold_start := -1.0
 var local_radar_pings: Array[Vector3] = []
 var local_radar_until := 0.0
 var local_radar_seq := 0
@@ -511,6 +516,7 @@ func leave_session(message: String = "") -> void:
 	chat_ready.clear()
 	connecting = false
 	local_charge = -1.0
+	local_hold_start = -1.0
 	input_clock = 0.0
 	input_tick = 0
 	last_sent_input.clear()
@@ -904,6 +910,8 @@ func _reset_round_world() -> void:
 	arena.set_felled_mask(0)
 	segway.park(actors, true)
 	local_throw_ready = 0.0
+	local_charge = -1.0
+	local_hold_start = -1.0
 	last_jump_tick = -100
 	for id: int in release_previews.keys():
 		_finish_preview(id)
@@ -1005,6 +1013,7 @@ func _update_touch() -> void:
 func _cancel_touch() -> void:
 	if phase in ["running", "overtime"]:
 		local_charge = -1
+		local_hold_start = -1.0
 		audio.stop_charge()
 		_send_action("cancel")
 
@@ -1041,6 +1050,7 @@ func _menu_changed(open: bool) -> void:
 	if open:
 		sprint_latched = false
 		local_charge = -1.0
+		local_hold_start = -1.0
 		_send_action("cancel")
 	elif phase == "setup" and desk_view and desk_view.actor:
 		desk_view.set_focus(desk_view.focused)
@@ -1077,6 +1087,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var actor: RumbleActor = actors.get(multiplayer.get_unique_id())
 	if event.is_action_pressed("interact") and not event.is_echo():
 		local_charge = -1.0
+		local_hold_start = -1.0
 		if actor and crane and not actor.riding and not crane.prompt(actor).is_empty():
 			_send_action("crane_interact")
 		elif actor and (actor.riding or segway.can_board(actor)):
@@ -1104,7 +1115,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not (event is InputEventJoypadMotion) or Input.is_action_just_pressed_by_event(action, event):
 				_send_action("roof_fire", {"pod": RoofAccess.MissilePod.RIGHT if right_pod else RoofAccess.MissilePod.LEFT})
 			return
-	if event.is_action_pressed("attack") and local_charge < 0.0:
+	if event.is_action_pressed("attack") and local_charge < 0.0 and local_hold_start < 0.0:
 		if event is InputEventJoypadMotion and not Input.is_action_just_pressed_by_event("attack", event):
 			return
 		var active_plane: PaperPlane = planes.get(multiplayer.get_unique_id())
@@ -1120,32 +1131,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			# Riot Shield is always up; attack does nothing while carrying it.
 			return
 		elif actor and is_key_spraying(actor):
-			# Hotkeys: the held Attack bit fires keycaps on the server; no charge.
+			# A keyboard sprays one keycap per held-Attack tick; no charge.
 			return
 		elif actor and actor.weapon_kind in POWER_TOOLS:
 			_send_action("power_tool")
 		elif actor and not actor.weapon_kind.is_empty() and phase != "setup" and actor.health > 0.0:
 			if actor.remaining_parts.is_empty() or actor.grapple_holder or actor.grapple_target or actor.piloting:
 				return
-			local_charge = maxf(local_throw_ready, _now())
-			actor.set_meta("charging", true)
-			audio.play_part(actor.camera.global_position, Catalog.component(actor.weapon_kind, actor.remaining_parts[0]), false, true)
-			_send_action("charge")
+			# Hold before charging; a short tap is resolved on release.
+			_begin_throw_hold(actor)
 		else:
 			_send_action("bare_attack" if actor and actor.weapon_kind.is_empty() else "shove")
-	if event.is_action_released("attack") and local_charge >= 0.0:
-		var release_id := 0
-		if actor and not actor.remaining_parts.is_empty() and not is_shielding(actor):
-			actor.set_meta("charging", false)
-			var spec := Catalog.component(actor.weapon_kind, actor.remaining_parts[0])
-			if _now() >= local_throw_ready:
-				if not multiplayer.is_server():
-					release_id = _predict_throw(actor, _charge_fraction(local_charge))
-				local_throw_ready = _now() + float(spec.recovery)
-		local_charge = -1.0
-		_send_action("fire", {"release_id": release_id})
+	if event.is_action_released("attack") and (local_charge >= 0.0 or local_hold_start >= 0.0):
+		_release_throw(actor)
 	if event.is_action_pressed("shove"):
 		local_charge = -1.0
+		local_hold_start = -1.0
 		audio.stop_charge()
 		if actor and actor._rifle_active and not multiplayer.is_server() and phase in ["running", "overtime"] \
 				and not planes.has(actor.actor_id) and actor.health > 0.0 and not actor.piloting \
@@ -1159,6 +1160,58 @@ func _unhandled_input(event: InputEvent) -> void:
 		_send_action("killstreak")
 	if event.is_action_pressed("place_shield") and actor and is_shielding(actor):
 		_send_action("place_shield")
+
+
+## Starts the hold window for a throwable. Charging only begins once the press
+## has lasted THROW_HOLD_DELAY, so quick taps stay ordinary throws.
+func _begin_throw_hold(actor: RumbleActor) -> void:
+	actor.set_meta("charging", false)
+	local_charge = -1.0
+	local_hold_start = _now()
+
+
+## Arms a held throw after the tap window. Called once per physics tick.
+func _tick_throw_hold() -> void:
+	if local_hold_start < 0.0 or local_charge >= 0.0:
+		return
+	if _now() - local_hold_start < THROW_HOLD_DELAY:
+		return
+	var actor: RumbleActor = actors.get(multiplayer.get_unique_id())
+	if not actor or actor.health <= 0.0 or actor.weapon_kind.is_empty() \
+			or actor.remaining_parts.is_empty() or actor.grapple_holder or actor.grapple_target \
+			or actor.piloting or is_shielding(actor) or is_key_spraying(actor):
+		local_hold_start = -1.0
+		return
+	var start := local_hold_start
+	local_hold_start = -1.0
+	local_charge = maxf(local_throw_ready, start + THROW_HOLD_DELAY)
+	actor.set_meta("charging", true)
+	audio.play_part(actor.camera.global_position, Catalog.component(actor.weapon_kind, actor.remaining_parts[0]), false, true)
+	_send_action("charge")
+
+
+## Ends a held Attack. Short taps send a charge-free quick throw; longer holds
+## send the power they built. The server queues a tap that arrives in recovery.
+func _release_throw(actor: RumbleActor) -> void:
+	var charged := local_charge >= 0.0
+	var power := _charge_fraction(local_charge) if charged else 0.0
+	local_charge = -1.0
+	local_hold_start = -1.0
+	audio.stop_charge()
+	if actor:
+		actor.set_meta("charging", false)
+	if not actor or actor.health <= 0.0 or actor.remaining_parts.is_empty() \
+			or is_shielding(actor) or is_key_spraying(actor):
+		_send_action("cancel")
+		return
+	var release_id := 0
+	var now := _now()
+	if now >= local_throw_ready:
+		var recovery := float(Catalog.component(actor.weapon_kind, actor.remaining_parts[0]).recovery)
+		if not multiplayer.is_server():
+			release_id = _predict_throw(actor, power)
+		local_throw_ready = now + recovery
+	_send_action("fire" if charged else "quick_throw", {"release_id": release_id})
 
 
 func _predict_throw(actor: RumbleActor, charge: float) -> int:
@@ -1289,6 +1342,7 @@ func _physics_process(delta: float) -> void:
 	if arena.focus:
 		arena.focus.step(self, delta)
 	var local_id := multiplayer.get_unique_id()
+	_tick_throw_hold()
 	if phase == "setup" and desk_view and desk_view.actor:
 		desk_input_clock -= delta
 		if desk_input_clock <= 0:
@@ -1761,30 +1815,26 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				_place_shield(actor)
 		"charge":
 			var ready := float(attack_ready.get(id, 0.0))
-			if not actor.weapon_kind.is_empty() and not charge_starts.has(id) and not is_shielding(actor) and not is_key_spraying(actor):
+			if not actor.remaining_parts.is_empty() and not charge_starts.has(id) and not is_shielding(actor) and not is_key_spraying(actor):
 				charge_starts[id] = maxf(now, ready)
 				_broadcast("combat_event", ["charge", id, 0, actor.position, actor.weapon_kind, actor.remaining_parts[0]])
 		"key_fire":
 			_fire_keycap(actor)
 		"fire", "quick_throw":
 			var quick := action == "quick_throw"
-			if actor.weapon_kind.is_empty() or actor.weapon_kind in POWER_TOOLS:
+			if actor.weapon_kind.is_empty() or actor.weapon_kind in POWER_TOOLS or is_shielding(actor) or is_key_spraying(actor):
 				return
 			if not quick and not charge_starts.has(id):
 				return
 			var elapsed := 0.0 if quick else now - float(charge_starts[id])
 			if not quick:
 				charge_starts.erase(id)
-				if now < float(attack_ready.get(id, 0.0)):
-					var queue: Array = buffered_taps.get(id, [])
-					if queue.size() < actor.remaining_parts.size():
-						queue.append({"yaw": actor.aim_yaw, "pitch": actor.aim_pitch})
-						buffered_taps[id] = queue
-					return
-			elif now < float(attack_ready.get(id, 0.0)):
-				return
-			if is_shielding(actor):
-				# Riot Shield: the table or desk is never thrown.
+			if now < float(attack_ready.get(id, 0.0)):
+				# A tap or release that arrives early waits out the current recovery.
+				var queue: Array = buffered_taps.get(id, [])
+				if queue.size() < actor.remaining_parts.size():
+					queue.append({"yaw": actor.aim_yaw, "pitch": actor.aim_pitch})
+					buffered_taps[id] = queue
 				return
 			if not held_bodies.has(id):
 				return
@@ -1805,11 +1855,6 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 					return
 			var spec := Catalog.component(actor.weapon_kind, component_id)
 			var charge := 0.0 if prop.kind == "helicopter_key" or component_id == "memo" else clampf(elapsed / Catalog.FULL_CHARGE_SECONDS, 0.0, 1.0)
-			if not quick and actor.weapon_kind == "keyboard" and charge >= Catalog.KEYBOARD_VOLLEY_CHARGE:
-				var keys := _keyboard_volley_parts(prop)
-				if keys.size() >= 2:
-					_fire_keyboard_volley(actor, prop, keys, charge, now)
-					return
 			var direction := actor.shot_direction() if component_id == "memo" else actor.get_aim_direction()
 			var source := prop.component_world_transform(component_id)
 			var release := Transform3D(source.basis, source * spec.bounds.get_center())
@@ -1886,73 +1931,6 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				var flat := Vector3(offset.x, 0.0, offset.z)
 				if minion.owner_id != id and flat.length() < 2.1 and absf(offset.y) < 1.2 and facing.normalized().dot(flat.normalized()) > 0.3:
 					_hit_minion(minion, id)
-
-
-## Leading loose keys a charged keyboard throw can spend; the case always stays.
-func _keyboard_volley_parts(prop: RumblePickup) -> PackedStringArray:
-	var keys := PackedStringArray()
-	for id in prop.remaining_parts:
-		if not id.begins_with("k"):
-			break
-		keys.append(id)
-		if keys.size() >= Catalog.KEYBOARD_VOLLEY_SIZE:
-			break
-	return keys
-
-
-func _keyboard_pellet_direction(direction: Vector3, index: int, count: int) -> Vector3:
-	var up := Vector3.UP if absf(direction.y) < 0.99 else Vector3.RIGHT
-	var basis := Basis.looking_at(direction, up)
-	var spread := deg_to_rad(Catalog.KEYBOARD_VOLLEY_SPREAD_DEGREES)
-	var radius := spread * (0.35 + 0.65 * float(index) / float(maxi(count - 1, 1)))
-	var angle := TAU * float(index) / float(maxi(count, 1))
-	return (basis * Vector3(cos(angle) * radius, sin(angle) * radius, -1.0)).normalized()
-
-
-func _fire_keyboard_volley(actor: RumbleActor, prop: RumblePickup, keys: PackedStringArray, charge: float, now: float) -> void:
-	var direction := actor.get_aim_direction()
-	var inherited: Array[Vector3] = []
-	for key in keys:
-		inherited.append(prop.component_velocity(key))
-	var key_bounds := Catalog.assembly_bounds("keyboard", keys)
-	var center := prop.global_transform * key_bounds.get_center()
-	var offset := _throw_release_offset(actor, prop, prop.global_transform, center, false)
-	# Launch every pellet from one muzzle in front of the carcass; the spread
-	# comes from the directions, not from the physical keyboard layout.
-	var muzzle := center + offset + direction * 0.32
-	var remaining := prop.remaining_parts.duplicate()
-	for key in keys:
-		remaining.remove_at(remaining.find(key))
-	prop.set_parts(remaining)
-	var exclusions := actor.collision_rids() + _pickup_rids(prop)
-	var volley := {"knock": {}, "shield": {}}
-	for index in keys.size():
-		var key := keys[index]
-		var spec := Catalog.component("keyboard", key)
-		var pellet := _keyboard_pellet_direction(direction, index, keys.size())
-		var up := Vector3.UP if absf(pellet.y) < 0.99 else Vector3.RIGHT
-		var release := Transform3D(Basis.looking_at(pellet, up), muzzle)
-		_make_throw_room()
-		projectile_serial += 1
-		var shot := _spawn_shot(projectile_serial, actor.actor_id, "keyboard", key, charge, release, inherited[index] + pellet * float(spec.speed) * lerpf(1.0, 1.45, charge))
-		shot.damage = Catalog.KEYBOARD_PELLET_DAMAGE * lerpf(1.0, 1.5, charge)
-		shot.set_meta("keyboard_pellet", true)
-		shot.set_meta("volley_origin", muzzle)
-		shot.set_meta("volley", volley)
-		shot.arm(actor.actor_id, exclusions)
-		actor.apply_impulse(-direction * shot.mass * 0.6)
-	attack_ready[actor.actor_id] = now + Catalog.KEYBOARD_VOLLEY_RECOVERY
-	actor.protected_until = 0.0
-	_broadcast("combat_event", ["fire", actor.actor_id, 0, muzzle, "keyboard", keys[0]])
-	if remaining.is_empty():
-		_release_hold(actor.actor_id)
-		prop.set_available(false)
-		if prop.dynamic_drop:
-			_remove_drop(prop.pickup_id)
-		else:
-			pickup_returns[prop.pickup_id] = now + 18.0
-	else:
-		actor.set_weapon(prop.kind, remaining)
 
 
 func _can_punch(actor: RumbleActor) -> bool:
@@ -2228,10 +2206,10 @@ func is_shielding(actor: RumbleActor) -> bool:
 	return actor.weapon_kind in LoadoutRules.SHIELD_KINDS and actor.health > 0.0 and uses_alt(actor.actor_id, actor.weapon_kind)
 
 
-## Hotkeys: a keyboard with key rows left fires keycaps while Attack is held.
+## Every keyboard sprays one keycap per held-Attack tick while keys remain.
 func is_key_spraying(actor: RumbleActor) -> bool:
 	return actor.weapon_kind == "keyboard" and actor.health > 0.0 and not actor.remaining_parts.is_empty() \
-		and LoadoutRules.is_key_row(actor.remaining_parts[0]) and uses_alt(actor.actor_id, "keyboard")
+		and LoadoutRules.is_key_row(actor.remaining_parts[0])
 
 
 func _fire_keycap(actor: RumbleActor) -> void:
@@ -2538,6 +2516,10 @@ func _take_hold(actor: RumbleActor, prop: RumblePickup) -> void:
 	pickup_returns.erase(prop.pickup_id)
 	actor.set_meta("physical_hold", true)
 	actor.set_weapon(prop.kind, prop.remaining_parts)
+	# A fresh keyboard always sprays; any charge from a previous item is cancelled.
+	if is_key_spraying(actor):
+		charge_starts.erase(actor.actor_id)
+		buffered_taps.erase(actor.actor_id)
 	actor._world_carry.visible = false
 	actor._view_carry.visible = false
 	_settle_supported_props(prop)
@@ -3159,12 +3141,6 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 			shot.armed = false
 			_detonate_memo(shot, at + _normal * 0.08, shielded, float(absorbed.get("penetration", 0.35)))
 			return
-		if shot.has_meta("keyboard_pellet") and _volley_shield_spent(shot, shielded):
-			# One piece of furniture absorbs the first pellet; the rest batter it harmlessly.
-			shot.armed = false
-			if shot.vanishes_on_impact:
-				_remove_shot(shot)
-			return
 		shot.armed = false
 		if shot.kind == "keycap" and is_shielding(actors[shielded]):
 			# A Riot Shield shrugs off keycaps without losing a piece.
@@ -3224,28 +3200,17 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 		return
 	if target and target.health > 0.0 and not shot.has_hit(target.actor_id):
 		shot.record_hit(target.actor_id)
-		if shot.has_meta("keyboard_pellet"):
-			if _shield_blocks(target, target.global_position - shot.impact_velocity):
-				shot.armed = false
-				# The first blocked pellet costs one shield piece; the rest are wasted.
-				if not _volley_shield_spent(shot, target.actor_id):
-					_shield_hit(target, shot.owner_id, at)
-				if shot.vanishes_on_impact:
-					_remove_shot(shot)
-				return
-			_keyboard_pellet_hit(target, shot, at)
-		else:
-			if _shield_blocks(target, target.global_position - shot.impact_velocity):
-				shot.armed = false
-				if shot.kind == "keycap":
-					_broadcast("combat_event", ["block", target.actor_id, shot.owner_id, at, target.weapon_kind])
-				else:
-					_shield_hit(target, shot.owner_id, at)
-				return
-			var landed := _can_damage(target, shot.owner_id)
-			_thrown_hit(target, shot, at)
-			if landed and shot.has_meta("hot_seat"):
-				_seat(target)
+		if _shield_blocks(target, target.global_position - shot.impact_velocity):
+			shot.armed = false
+			if shot.kind == "keycap":
+				_broadcast("combat_event", ["block", target.actor_id, shot.owner_id, at, target.weapon_kind])
+			else:
+				_shield_hit(target, shot.owner_id, at)
+			return
+		var landed := _can_damage(target, shot.owner_id)
+		_thrown_hit(target, shot, at)
+		if landed and shot.has_meta("hot_seat"):
+			_seat(target)
 	if shot.charged >= 0.8 and not shot.has_meta("burst_spent") and str(Catalog.component(shot.kind, shot.component_id).special) == "rocket":
 		shot.set_meta("burst_spent", true)
 		for nearby: RumbleActor in actors.values():
@@ -3402,34 +3367,6 @@ func _thrown_hit(target: RumbleActor, shot: RumbleProjectile, at: Vector3) -> vo
 	_damage(target, shot.owner_id, shot.damage, impulse, shot.kind, at, "", false)
 
 
-## Marks the one piece of carried furniture a keyboard volley may spend on a
-## victim. Returns true when this victim already absorbed its pellet.
-func _volley_shield_spent(shot: RumbleProjectile, victim: int) -> bool:
-	var volley: Dictionary = shot.get_meta("volley", {})
-	if not volley.has("shield"):
-		return false
-	if volley.shield.has(victim):
-		return true
-	volley.shield[victim] = true
-	return false
-
-
-## One keycap from the charged blast: damage falls off past point-blank and only
-## the first pellet per victim applies knockback.
-func _keyboard_pellet_hit(target: RumbleActor, shot: RumbleProjectile, at: Vector3) -> void:
-	var volley: Dictionary = shot.get_meta("volley", {})
-	var first := true
-	if volley.has("knock"):
-		first = not volley.knock.has(target.actor_id)
-		volley.knock[target.actor_id] = true
-	var origin: Vector3 = shot.get_meta("volley_origin", shot.global_position)
-	var span := maxf(0.001, Catalog.KEYBOARD_PELLET_RANGE_MIN - Catalog.KEYBOARD_PELLET_RANGE_FULL)
-	var far := clampf((origin.distance_to(at) - Catalog.KEYBOARD_PELLET_RANGE_FULL) / span, 0.0, 1.0)
-	var scale := lerpf(1.0, Catalog.KEYBOARD_PELLET_MIN_SCALE, far)
-	var impulse := shot.impact_velocity.normalized() * shot.knockback if first else Vector3.ZERO
-	_damage(target, shot.owner_id, shot.damage * scale, impulse, shot.kind, at, "", false)
-
-
 func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3, weapon: String, at: Vector3 = Vector3.INF, component: String = "", can_stagger := true) -> void:
 	var food_poison := attacker == 0 and weapon == "food_poison"
 	if food_poison:
@@ -3445,8 +3382,8 @@ func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3
 	var lethal := target.health <= 0.0
 	if lethal and weapon == "rpg" and component == "memo":
 		target._rig.scatter(impulse)
+	_broadcast("combat_event", ["ko" if lethal else "hit", attacker, target.actor_id, at if at.is_finite() else target.position + Vector3.UP, weapon, component])
 	if lethal:
-		_broadcast("combat_event", ["ko", attacker, target.actor_id, at if at.is_finite() else target.position + Vector3.UP, weapon, component])
 		if target.riding:
 			segway.park(actors)
 		_end_grapple(target.actor_id)
@@ -3809,6 +3746,8 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 			effects.block(at)
 			audio.play_part_contact(at, "wood", "hard", 0.6)
 			if who == multiplayer.get_unique_id():
+				audio.play_shield_block()
+				ui.block_feedback()
 				ui.notify("BLOCKED", "info")
 		"seat":
 			effects.burst(at, Color("e9b45e"), 0.9)
@@ -3823,6 +3762,7 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 				target.impact_feedback(0.6)
 			audio.play_body_contact(at, kind == "ko", victim == multiplayer.get_unique_id())
 			if who == multiplayer.get_unique_id():
+				audio.play_hitmarker(kind == "ko")
 				ui.hit_feedback(kind == "ko")
 			if victim == multiplayer.get_unique_id():
 				if target and actor:
@@ -4010,9 +3950,12 @@ func _update_local_ui(delta: float) -> void:
 			winner = "SHARED CREDIT / A DRAW"
 		ui.show_results(entries, winner, remaining)
 		local_charge = -1.0
+		local_hold_start = -1.0
 		return
 	if local_charge >= 0.0 and (actor.health <= 0.0 or actor.weapon_kind.is_empty() or phase == "setup"):
 		local_charge = -1.0
+	if local_hold_start >= 0.0 and (actor.health <= 0.0 or actor.weapon_kind.is_empty() or phase == "setup"):
+		local_hold_start = -1.0
 	var selected: RumblePickup
 	hovered_book = ""
 	var selected_piece: RumbleProjectile
@@ -4145,7 +4088,8 @@ func _update_local_ui(delta: float) -> void:
 	ui.update_killstreaks(available_tiers, active_tiers, next_tier)
 	if OS.has_feature("web") and not touch and not menu.is_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		prompt = "CLICK TO LOOK AROUND"
-	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,
+	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "key_spraying": is_key_spraying(actor),
+		"pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,
 		"health": roof.health if piloting else actor.health, "health_max": RoofAccess.HELICOPTER_HEALTH if piloting else 100.0, "piloting": piloting,
 		"poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": actor.weapon_kind.replace("_", " ") if not actor.weapon_kind.is_empty() else "Bare hands", "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining, "burn_remaining": _burn_remaining(actor.actor_id)})
 	minimap_clock += delta

@@ -8,7 +8,6 @@ const Catalog = preload("res://remake/weapon_catalog.gd")
 const ALTS := {
 	"chair": {"name": "Hot Seat", "summary": "Deals 30% less throw damage. A hit pins the target in a chair for half a second."},
 	"monitor": {"name": "Mini Computers", "summary": "Each part deploys a walking CRT bot that hunts enemies."},
-	"keyboard": {"name": "Hotkeys", "summary": "Hold Attack to fire the keys one by one like bullets. Weaker hits, much faster."},
 	"desk": {"name": "Riot Shield", "summary": "Carry the desk upright to block up to five frontal hits."},
 	"table": {"name": "Riot Shield", "summary": "Carry the table upright to block up to two frontal hits."},
 }
@@ -25,8 +24,8 @@ const DEFAULT_NAME := "Throw"
 const DESK_CREDITS := 2
 const SEAT_SECONDS := 0.5
 const HOT_SEAT_DAMAGE_SCALE := 0.70
-## Hotkeys: holding Attack with a keyboard fires one loose keycap at a time.
-## The empty carcass still throws normally once every key is gone.
+## Key spraying is standard on every keyboard: holding Attack fires one loose
+## keycap at a time. The empty carcass still throws normally.
 const KEY_SHOT_INTERVAL := 0.1
 const KEY_SHOT_DAMAGE := 3.0
 const KEY_SHOT_KNOCKBACK := 0.6

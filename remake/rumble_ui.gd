@@ -26,7 +26,7 @@ const ORANGE := Color("763f48")
 const RULE := Color("b4ac98")
 const MAP_INK := Color("37332f")
 const MAP_PAPER := Color("ece7d8")
-const THROW_HINT := "%s TAP / HOLD %.1fs TO CHARGE\nHOLD %s TO AIM"
+const THROW_HINT := "%s TAP TO THROW / HOLD TO CHARGE\nHOLD %s TO AIM"
 
 var name_input: LineEdit
 
@@ -118,6 +118,7 @@ class Reticle extends Control:
 	var quiet := false
 	var damage_left := 0.0
 	var damage_direction := Vector2.ZERO
+	var block_left := 0.0
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -140,6 +141,7 @@ class Reticle extends Control:
 	func clear() -> void:
 		hit_left = 0.0
 		damage_left = 0.0
+		block_left = 0.0
 		charge = 0.0
 		set_process(false)
 		queue_redraw()
@@ -152,14 +154,22 @@ class Reticle extends Control:
 		set_process(true)
 		queue_redraw()
 
+	## Brief shield glyph under the crosshair when a held object absorbs a hit.
+	func block() -> void:
+		block_left = 0.35
+		set_process(true)
+		queue_redraw()
+
 	func _process(delta: float) -> void:
 		var had_hit := hit_left > 0.0
 		var had_damage := damage_left > 0.0
+		var had_block := block_left > 0.0
 		hit_left = maxf(0.0, hit_left - delta)
 		damage_left = maxf(0.0, damage_left - delta)
-		if (had_hit and hit_left == 0.0) or (had_damage and damage_left == 0.0):
+		block_left = maxf(0.0, block_left - delta)
+		if (had_hit and hit_left == 0.0) or (had_damage and damage_left == 0.0) or had_block:
 			queue_redraw()
-		if hit_left == 0.0 and damage_left == 0.0:
+		if hit_left == 0.0 and damage_left == 0.0 and block_left == 0.0:
 			set_process(false)
 
 	func _draw() -> void:
@@ -183,6 +193,26 @@ class Reticle extends Control:
 			for direction: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 				draw_line(center + direction * 12.0, center + direction * (19.0 if lethal else 16.0), Color("173c43"), 5.0, true)
 				draw_line(center + direction * 12.0, center + direction * (19.0 if lethal else 16.0), hit_color, 2.0, true)
+		if block_left > 0.0:
+			var fade := clampf(block_left / 0.35, 0.0, 1.0)
+			var shield := PackedVector2Array([
+				center + Vector2(0.0, 22.0),
+				center + Vector2(6.0, 25.0),
+				center + Vector2(5.0, 32.0),
+				center + Vector2(0.0, 37.0),
+				center + Vector2(-5.0, 32.0),
+				center + Vector2(-6.0, 25.0),
+			])
+			draw_colored_polygon(shield, Color(0.09, 0.23, 0.26, 0.78 * fade))
+			var inner := PackedVector2Array([
+				center + Vector2(0.0, 24.5),
+				center + Vector2(4.0, 26.5),
+				center + Vector2(3.2, 31.5),
+				center + Vector2(0.0, 34.8),
+				center + Vector2(-3.2, 31.5),
+				center + Vector2(-4.0, 26.5),
+			])
+			draw_colored_polygon(inner, Color(0.94, 0.89, 0.79, 0.72 * fade))
 
 
 class MiniMap extends Control:
@@ -647,7 +677,7 @@ func _refresh_bindings() -> void:
 	_lobby_controls.text = "%s move     %s jump     %s killstreak / shove" % [movement, _binding("jump", "SPACE"), shove]
 	_hud_controls.text = "%s GRAB / DROP     %s KILLSTREAK / SHOVE     %s REVIEW" % [grab, shove, review]
 	_board_controls.text = "%s / BACK TO WORK" % review
-	_weapon_hint.text = THROW_HINT % [_attack_binding, WeaponCatalog.FULL_CHARGE_SECONDS, _charge_binding]
+	_weapon_hint.text = THROW_HINT % [_attack_binding, _charge_binding]
 
 
 func _bar(parent: Node, maximum: float) -> ProgressBar:
@@ -1298,11 +1328,12 @@ func update_hud(state: Dictionary) -> void:
 	_status_strip.text = " / ".join(status)
 	_status_strip.visible = alive and not status.is_empty()
 	_heavy_cue.visible = alive and charge >= 1.0
-	var keyboard_blast := str(state.get("kind", "")) == "keyboard" and parts >= 2
-	if charge >= 1.0:
-		_weapon_hint.text = "READY: KEY BLAST\nRELEASE %d KEYS" % mini(parts, WeaponCatalog.KEYBOARD_VOLLEY_SIZE) if keyboard_blast else "READY: POWER THROW\nRELEASE ONE PART"
+	if state.get("key_spraying", false):
+		_weapon_hint.text = "HOLD %s TO SPRAY KEYS\nHOLD %s TO AIM" % [_attack_binding, _charge_binding]
+	elif charge >= 1.0:
+		_weapon_hint.text = "READY: POWER THROW\nRELEASE ONE PART"
 	else:
-		_weapon_hint.text = THROW_HINT % [_attack_binding, WeaponCatalog.FULL_CHARGE_SECONDS, _charge_binding]
+		_weapon_hint.text = THROW_HINT % [_attack_binding, _charge_binding]
 	var gusts := int(state.get("gusts_left", -1))
 	if gusts >= 0:
 		_next_part.text = ""
@@ -1416,6 +1447,12 @@ func hit_feedback(lethal: bool) -> void:
 func damage_feedback(direction: Vector2) -> void:
 	if _hud.visible and _crosshair.visible:
 		_crosshair.damage(direction)
+
+
+## Brief shield pop under the crosshair for a confirmed block by the defender.
+func block_feedback() -> void:
+	if _hud.visible and _crosshair.visible:
+		_crosshair.block()
 
 
 func _clear_notices() -> void:

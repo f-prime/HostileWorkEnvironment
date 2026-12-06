@@ -94,7 +94,7 @@ func bindings(standings_key: Key) -> void:
 		for event: InputEvent in InputMap.action_get_events(action):
 			found = found or (event is InputEventMouseButton and event.button_index == button)
 		check(found, "InputMap mouse binding: " + action)
-	check("LMB TAP / HOLD" in game.ui._weapon_hint.text and "HOLD RMB TO AIM" in game.ui._weapon_hint.text, "HUD reflects throw and aim bindings")
+	check("LMB TAP TO THROW" in game.ui._weapon_hint.text and "HOLD RMB TO AIM" in game.ui._weapon_hint.text, "HUD reflects throw and aim bindings")
 	var slide_button := InputEventJoypadButton.new()
 	slide_button.button_index = JOY_BUTTON_B
 	slide_button.pressed = true
@@ -203,7 +203,7 @@ func _run() -> void:
 	var parts: PackedStringArray = actor.remaining_parts.duplicate()
 	var serial: int = game.projectile_serial
 	mouse(MOUSE_BUTTON_LEFT, true)
-	check(actor.ammo == ammo and game.projectile_serial == serial, "LMB press starts charging without throwing")
+	check(actor.ammo == ammo and game.projectile_serial == serial, "LMB press begins the hold without throwing")
 	mouse(MOUSE_BUTTON_LEFT, false)
 	check(actor.remaining_parts == parts.slice(1) and game.projectile_serial == serial + 1, "hip-fire tap throws one piece on release")
 	await wait_real(0.75)
@@ -217,8 +217,8 @@ func _run() -> void:
 	await process_frame
 	var sight := Basis(Vector3.UP, game.local_yaw) * Basis(Vector3.RIGHT, game.local_pitch) * Vector3.FORWARD
 	mouse(MOUSE_BUTTON_LEFT, true)
-	await wait_real(0.15)
-	check(game.ui._charge.value > 0.0, "charge displayed on rendered HUD")
+	await wait_real(0.35)
+	check(game.ui._charge.value > 0.0, "charge displayed on rendered HUD after the hold window")
 	mouse(MOUSE_BUTTON_LEFT, false)
 	check(game.local_charge < 0.0 and not game.charge_starts.has(1), "release clears charge")
 	check(game.projectile_serial == serial + 1 and game.projectiles.has(serial + 1) and actor.ammo == ammo - 1, "release creates actual projectile and consumes fragment")

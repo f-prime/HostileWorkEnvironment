@@ -228,6 +228,17 @@ func play_body_contact(at: Vector3, lethal: bool, victim_local: bool) -> void:
 		_play_world(cue, at, -4.0, randf_range(0.95, 1.01))
 
 
+## Attacker-only tick for a confirmed hitmarker. Quiet and short so it reads as
+## a piece of UI rather than another world impact.
+func play_hitmarker(lethal: bool) -> void:
+	_play_local(_local_players, "ui_press", -17.0 if lethal else -19.0, 1.55 if lethal else 1.75)
+
+
+## Defender-only clack when their carried object absorbs an incoming hit.
+func play_shield_block() -> void:
+	_play_local(_local_players, "impact_metal_light", -8.0, randf_range(1.05, 1.18))
+
+
 func play_launch(at: Vector3, material: String, charge: float, gore := false, pitch_scale := 1.0) -> void:
 	if gore:
 		_play_world("gore", at, -2.0, randf_range(0.92, 1.06))

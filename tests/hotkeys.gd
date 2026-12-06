@@ -1,5 +1,5 @@
 extends SceneTree
-## Keyboard Hotkeys alt: holding Attack fires keycaps one at a time like bullets.
+## Keyboard spraying is standard: holding Attack fires keycaps one at a time.
 
 const Catalog = preload("res://remake/weapon_catalog.gd")
 const Rules = preload("res://remake/loadouts.gd")
@@ -68,9 +68,9 @@ func _run() -> void:
 	var key_model := Catalog.make_component_model("keyboard", "k00")
 	check(key_model.get_child_count() == 1, "each key part holds one keycap")
 	key_model.free()
-	check(Rules.has_alt("keyboard") and Rules.alt_name("keyboard") == "Hotkeys", "keyboard offers the Hotkeys alt")
-	check("keyboard" in Rules.locker_kinds(), "Hotkeys is listed in Powerups")
-	check("keyboard" not in Rules.NPC_ALTS, "NPCs never roll Hotkeys")
+	check(not Rules.has_alt("keyboard"), "keyboard is not a purchasable Powerup")
+	check("keyboard" not in Rules.locker_kinds(), "the Powerups menu omits the keyboard")
+	check("keyboard" not in Rules.NPC_ALTS, "NPCs never roll a keyboard upgrade")
 
 	game = load("res://remake/Rumble.tscn").instantiate()
 	root.add_child(game)
@@ -101,21 +101,12 @@ func _run() -> void:
 		game.loadouts[id] = PackedStringArray()
 		game.actors[id].protected_until = 0.0
 
-	# Without the alt the keyboard throws key rows as usual.
-	var plain = await arm(actor, "keyboard")
-	check(not game.is_key_spraying(actor), "a plain keyboard is not in Hotkeys mode")
-	fire_key(1)
-	check(keycaps().is_empty(), "key_fire does nothing without the alt")
-	game._release_hold(1)
-	plain.global_position = Vector3(-30, 51, -30)
-	actor.set_weapon("")
-	await wait_real(0.2)
-
-	game.loadouts[1] = PackedStringArray(["keyboard"])
+	# Spraying is standard: no Powerups purchase or alt is required.
+	check(game.loadouts.get(1, PackedStringArray()).is_empty(), "the test employee has not bought the keyboard")
 	var board = await arm(actor, "keyboard")
-	check(game.is_key_spraying(actor), "holding a keyboard with Hotkeys enables key fire")
+	check(game.is_key_spraying(actor), "holding a keyboard sprays keys without any purchase")
 	game.perform_action(1, "charge", {})
-	check(not game.charge_starts.has(1), "Hotkeys never starts a charged throw")
+	check(not game.charge_starts.has(1), "spraying never starts a charged throw")
 
 	# One shot: a weak, fast keycap; the key vanishes from the held keyboard.
 	aim_at(actor, victim.position + Vector3.UP * 0.9)
@@ -147,7 +138,6 @@ func _run() -> void:
 
 	# Holding Attack (the power_tool input bit) fires at the interval rate.
 	game._release_hold(1)
-	game.loadouts[-1] = PackedStringArray(["keyboard"])
 	var npc_board = await arm(victim, "keyboard")
 	aim_at(victim, Vector3(0, 50.9, -30))
 	var before: int = npc_board.remaining_parts.size()
@@ -166,7 +156,7 @@ func _run() -> void:
 			break
 		fire_key(-1)
 	check(victim.remaining_parts == PackedStringArray(["case"]), "all twenty keys are spent")
-	check(not game.is_key_spraying(victim), "the bare case leaves Hotkeys mode")
+	check(not game.is_key_spraying(victim), "the bare case leaves spray mode")
 	game.perform_action(-1, "charge", {})
 	check(game.charge_starts.has(-1), "the case throws normally afterwards")
 	game.charge_starts.erase(-1)
