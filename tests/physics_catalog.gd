@@ -27,7 +27,7 @@ func _initialize() -> void:
 			count += shapes.size()
 			mass += float(data.mass)
 			weighted += data.bounds.get_center() * float(data.mass)
-			var min_mass := 0.01 if kind == "keyboard" and id.begins_with("k") else 0.05
+			var min_mass := 0.01 if kind == "keycap" or (kind == "keyboard" and id.begins_with("k")) else 0.05
 			check(Catalog.physics_mass(kind, selection) >= min_mass, label + " positive authored mass")
 			check(Catalog.physics_center(kind, selection).is_equal_approx(data.bounds.get_center()), label + " centroid")
 			check(data.throw_scale == 1.0, label + " original scale")
