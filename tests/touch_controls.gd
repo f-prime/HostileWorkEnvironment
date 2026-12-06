@@ -92,6 +92,8 @@ func run() -> void:
 		buttons = pad._buttons()
 		var bounds := Rect2(Vector2.ZERO, pad.size)
 		var targets := {}
+		check(pad._stick().x < pad.size.x*0.16 and pad._look_stick().x > pad.size.x*0.84, "Both sticks sit under the outer thumbs at %s" % viewport_size)
+		var sightline := Rect2(pad.size * Vector2(0.32, 0.12), pad.size * Vector2(0.36, 0.55))
 		for key: String in buttons:
 			var center: Vector2 = buttons[key]
 			var radius := Vector2.ONE * pad._unit()*0.62
@@ -102,6 +104,9 @@ func run() -> void:
 			targets[key] = Rect2(center-radius, radius*2)
 		for key: String in targets:
 			check(bounds.encloses(targets[key]), "%s fits %s" % [key, viewport_size])
+			check(not sightline.intersects(targets[key]), "%s leaves the central view clear at %s" % [key, viewport_size])
+			if key in pad.SHOULDERS:
+				check(targets[key].get_center().y > pad.size.y*0.6, "%s is reachable from the lower grip" % key)
 			for other: String in targets:
 				if other <= key:
 					continue

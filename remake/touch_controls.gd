@@ -57,10 +57,10 @@ func held(key: String) -> bool:
 	return fingers.values().has(key)
 
 func _unit() -> float:
-	return minf(size.x / 12.0, size.y / 7.4)
+	return minf(size.x / 15.0, size.y / 10.0)
 
 func _stick() -> Vector2:
-	return Vector2(3.35 * _unit(), size.y - 1.2 * _unit())
+	return Vector2(1.6 * _unit(), size.y - 1.4 * _unit())
 
 func _look_stick() -> Vector2:
 	return Vector2(size.x - _stick().x, _stick().y)
@@ -74,12 +74,12 @@ func _buttons() -> Dictionary:
 	var result := {}
 	if mode == "screen":
 		result["menu"] = Vector2(size.x - 0.95*u, 0.7*u)
-		result["back"] = Vector2(0.75*u, size.y - 0.75*u)
+		result["back"] = Vector2(0.95*u, size.y - 0.75*u)
 		return result
 	var cross := _dpad_center()
-	var face := Vector2(size.x - cross.x, cross.y)
-	result["menu"] = Vector2(size.x*0.5 + 0.96*u, size.y - 2.7*u)
-	result["attack"] = Vector2(size.x - 1.3*u, 0.65*u)
+	var face := size - Vector2(1.8, 4.12)*u
+	result["menu"] = Vector2(size.x*0.5 + 0.96*u, size.y - 0.78*u)
+	result["attack"] = size - Vector2(3.65, 1.4)*u
 	result["interact"] = face + Vector2.LEFT*u
 	result["jump"] = face + Vector2.DOWN*u
 	if mode == "play":
@@ -87,25 +87,25 @@ func _buttons() -> Dictionary:
 			result[key] = cross + Vector2(DIRECTIONS[key])*u
 		result["sprint"] = face + Vector2.UP*u
 		result["slide"] = face + Vector2.RIGHT*u
-		result["charged_throw"] = Vector2(1.3*u, 0.65*u)
-		result["shove"] = Vector2(size.x - 1.3*u, 1.72*u)
-		result["scoreboard"] = Vector2(size.x*0.5 - 0.96*u, size.y - 2.7*u)
+		result["charged_throw"] = Vector2(3.65*u, size.y - 1.4*u)
+		result["shove"] = size - Vector2(4.12, 3.65)*u
+		result["scoreboard"] = Vector2(size.x*0.5 - 0.96*u, size.y - 0.78*u)
 		if shield:
-			result["place_shield"] = Vector2(1.3*u, 1.72*u)
+			result["place_shield"] = Vector2(0.80*u, size.y - 3.85*u)
 	return result
 
 func _bar(key: String) -> bool:
-	return key in SHOULDERS or key in ["menu", "scoreboard", "back"]
+	return key in ["menu", "scoreboard", "back"]
 
 func _bar_rect(center: Vector2, key: String) -> Rect2:
-	var half := (Vector2(1.04, 0.46) if key in SHOULDERS else Vector2(0.82, 0.4)) * _unit()
+	var half := Vector2(0.82, 0.4) * _unit()
 	return Rect2(center - half, half * 2)
 
 func _hits(key: String, point: Vector2, center: Vector2) -> bool:
 	return _bar_rect(center, key).has_point(point) if _bar(key) else point.distance_to(center) <= _unit()*0.62
 
 func _dpad_center() -> Vector2:
-	return Vector2(1.75*_unit(), size.y - 3.55*_unit())
+	return Vector2(3.12*_unit(), size.y - 3.85*_unit())
 
 func _dpad_axis(point: Vector2) -> Vector2:
 	var offset := (point - _dpad_center()) / _unit()
@@ -185,8 +185,9 @@ func _axis(point: Vector2, center: Vector2) -> Vector2:
 
 func _draw_stick(center: Vector2, axis: Vector2, caption: String) -> void:
 	var u := _unit()
-	draw_circle(center, u, Color(0.05, 0.09, 0.12, 0.46), true, -1, true)
-	draw_circle(center + axis*u*0.68, u*0.32, Color(1,1,1,0.65), true, -1, true)
+	draw_circle(center, u, Color(0.04, 0.07, 0.11, 0.30), true, -1, true)
+	draw_arc(center, u, 0, TAU, 48, Color(1,1,1,0.44), 1.5, true)
+	draw_circle(center + axis*u*0.60, u*0.40, Color(0.78,0.84,0.9,0.52), true, -1, true)
 	draw_string(ThemeDB.fallback_font, center + Vector2(-u, 0.72*u), caption, HORIZONTAL_ALIGNMENT_CENTER, 2*u, maxi(12,int(u*0.23)), Color.WHITE)
 
 func _draw() -> void:
@@ -199,16 +200,19 @@ func _draw() -> void:
 	for key: String in buttons:
 		var center: Vector2 = buttons[key]
 		var pressed := held(key) or (key in DIRECTIONS and pad_axis.dot(DIRECTIONS[key]) > 0.5)
-		var fill := Color(0.26, 0.32, 0.41, 0.92) if pressed else Color(0.07, 0.08, 0.11, 0.74)
+		var fill := Color(0.21, 0.28, 0.36, 0.78) if pressed else Color(0.04, 0.07, 0.11, 0.34)
 		if _bar(key):
 			var rect := _bar_rect(center, key)
 			draw_rect(rect, fill)
 			draw_rect(rect, Color(0.75,0.8,0.87,0.7), false, 1.0)
-			var text: String = (SHOULDERS[key] + "  " if key in SHOULDERS else "") + LABELS[key]
-			_caption(center, text, 0.28, rect.size.x)
-		elif key in FACE:
+			_caption(center, LABELS[key], 0.28, rect.size.x)
+		elif key in FACE or key in SHOULDERS:
 			draw_circle(center, u*0.60, fill, true, -1, true)
-			_caption(center - Vector2.DOWN*0.12*u, FACE[key], 0.53, u*1.2, FACE_COLORS[key])
+			draw_arc(center, u*0.60, 0, TAU, 32, Color(1,1,1,0.44), 1.2, true)
+			if key in FACE:
+				_caption(center - Vector2.DOWN*0.12*u, FACE[key], 0.53, u*1.2, FACE_COLORS[key])
+			else:
+				_caption(center - Vector2.DOWN*0.12*u, SHOULDERS[key], 0.37, u*1.2)
 			_caption(center + Vector2.DOWN*0.30*u, slide_label if key == "slide" else LABELS[key], 0.24, u*1.2)
 		else:
 			draw_rect(Rect2(center - Vector2.ONE*u*0.45, Vector2.ONE*u*0.9), fill)
