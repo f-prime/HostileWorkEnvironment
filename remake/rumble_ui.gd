@@ -120,6 +120,7 @@ class Reticle extends Control:
 	var damage_left := 0.0
 	var damage_direction := Vector2.ZERO
 	var block_left := 0.0
+	var block_cracked := false
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -143,6 +144,7 @@ class Reticle extends Control:
 		hit_left = 0.0
 		damage_left = 0.0
 		block_left = 0.0
+		block_cracked = false
 		charge = 0.0
 		set_process(false)
 		queue_redraw()
@@ -156,8 +158,9 @@ class Reticle extends Control:
 		queue_redraw()
 
 	## Brief shield glyph under the crosshair when a held object absorbs a hit.
-	func block() -> void:
+	func block(partial: bool) -> void:
 		block_left = 0.35
+		block_cracked = partial
 		set_process(true)
 		queue_redraw()
 
@@ -214,6 +217,14 @@ class Reticle extends Control:
 				center + Vector2(-4.0, 26.5),
 			])
 			draw_colored_polygon(inner, Color(0.94, 0.89, 0.79, 0.72 * fade))
+			if block_cracked:
+				var crack := PackedVector2Array([
+					center + Vector2(1.4, 23.5),
+					center + Vector2(-1.8, 28.5),
+					center + Vector2(1.3, 29.3),
+					center + Vector2(-0.9, 35.0),
+				])
+				draw_polyline(crack, Color(0.09, 0.23, 0.26, fade), 1.5, true)
 
 
 class MiniMap extends Control:
@@ -1331,8 +1342,14 @@ func update_hud(state: Dictionary) -> void:
 	_status_strip.text = " / ".join(status)
 	_status_strip.visible = alive and not status.is_empty()
 	_heavy_cue.visible = alive and charge >= 1.0
-	if state.get("key_spraying", false):
-		_weapon_hint.text = "HOLD %s TO SPRAY KEYS\nHOLD %s TO AIM" % [_attack_binding, _charge_binding]
+	var keys := int(state.get("keyboard_keys", 0))
+	if keys > 1:
+		if charge >= LoadoutRules.KEY_BLAST_CHARGE:
+			_weapon_hint.text = "KEY BLAST READY\nRELEASE TO FIRE %d KEYS" % mini(keys, LoadoutRules.KEY_BLAST_SIZE)
+		else:
+			_weapon_hint.text = "%s TAP FOR ONE KEY\nHOLD AND RELEASE FOR KEY BLAST" % _attack_binding
+	elif keys == 1:
+		_weapon_hint.text = "%s RELEASE TO FIRE LAST KEY" % _attack_binding
 	elif charge >= 1.0:
 		_weapon_hint.text = "READY: POWER THROW\nRELEASE ONE PART"
 	else:
@@ -1453,9 +1470,9 @@ func damage_feedback(direction: Vector2) -> void:
 
 
 ## Brief shield pop under the crosshair for a confirmed block by the defender.
-func block_feedback() -> void:
+func block_feedback(partial := false) -> void:
 	if _hud.visible and _crosshair.visible:
-		_crosshair.block()
+		_crosshair.block(partial)
 
 
 func _clear_notices() -> void:

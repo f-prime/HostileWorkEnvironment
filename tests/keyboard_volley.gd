@@ -1,6 +1,5 @@
 extends SceneTree
-## Keyboard ammunition: standard key spraying, shield blocks, and the empty
-## carcass. Spraying never requires a Powerups purchase.
+## Keyboard taps, charged volleys, shield blocks, and the empty carcass.
 ## godot --headless --path . --script tests/keyboard_volley.gd
 
 const Catalog = preload("res://remake/weapon_catalog.gd")
@@ -43,10 +42,12 @@ func arm(actor: Node, kind: String) -> void:
 	await wait_real(0.4)
 
 
-func key_fire(actor: Node) -> void:
+func charge_and_release(actor: Node, seconds: float) -> void:
 	var id: int = actor.actor_id
 	game.attack_ready.erase(id)
-	game.perform_action(id, "key_fire", {})
+	game.perform_action(id, "charge")
+	game.charge_starts[id] = game._now() - seconds
+	game.perform_action(id, "fire")
 
 
 func quick_throw(actor: Node) -> void:
@@ -111,28 +112,55 @@ func _run() -> void:
 	check(full.size() == 21 and full[0] == "k00" and full[19] == "k19" and full[20] == "case", "keyboard recipes list twenty keys then the case")
 	check(actor.remaining_parts == full and actor.ammo == 21, "a fresh keyboard holds all twenty keys and its case")
 	check(game.loadouts.get(actor.actor_id, PackedStringArray()).is_empty(), "the test employee has not bought any keyboard upgrade")
-	check(game.is_key_spraying(actor), "every keyboard sprays keys without a purchase")
+	check(game.keyboard_keys_left(actor) == 20, "every keyboard fires keys without a purchase")
 
-	# Holding Attack fires one key per tick at the standard interval.
+	# A tap fires once without charging.
 	var serial_before: int = game.projectile_serial
-	key_fire(actor)
-	check(game.projectile_serial == serial_before + 1, "one held-Attack tick fires one keycap")
-	check(actor.remaining_parts.size() == 20 and actor.remaining_parts[0] == "k01", "a sprayed key is spent from the front")
-	var keycap = game.projectiles.get(game.projectile_serial)
-	check(keycap != null and keycap.kind == "keycap" and keycap.component_id == "key", "sprayed keys replicate as keycap projectiles")
-	check(is_equal_approx(keycap.damage, Rules.KEY_SHOT_DAMAGE), "a keycap deals its standard damage")
-	check(absf(float(game.attack_ready[actor.actor_id]) - game._now() - Rules.KEY_SHOT_INTERVAL) < 0.03, "key spraying uses the short shot interval")
+	quick_throw(actor)
+	check(game.projectile_serial == serial_before + 1 and not game.charge_starts.has(1), "a tap fires one keycap without charging")
+	check(actor.remaining_parts.size() == 20 and actor.remaining_parts[0] == "k01", "a fired key is spent from the front")
+	var tap = game.projectiles.get(game.projectile_serial)
+	check(tap != null and tap.kind == "keycap" and tap.component_id == "key", "keys replicate as keycap projectiles")
+	check(is_equal_approx(tap.damage, Rules.KEY_SHOT_DAMAGE), "a keycap deals its standard damage")
+	check(absf(float(game.attack_ready[actor.actor_id]) - game._now() - Rules.KEY_SHOT_INTERVAL) < 0.03, "single keys use the short shot interval")
 	var queued: int = game.projectile_serial
-	game.perform_action(actor.actor_id, "key_fire", {})
+	game.perform_action(actor.actor_id, "quick_throw", {})
 	check(game.projectile_serial == queued, "a second tick during recovery fires nothing")
 	check(PackedStringArray(snapshot_actor(actor.actor_id).get("parts", [])).size() == 20, "the snapshot carries the partial keyboard inventory")
 
-	# Twenty ticks empty the keyboard and leave only the carcass.
-	for index in 19:
-		key_fire(actor)
-	check(actor.remaining_parts == PackedStringArray(["case"]), "twenty sprayed keys leave only the case")
-	check(game.projectile_serial == serial_before + 20, "twenty ticks spawn exactly twenty keycaps")
-	check(not game.is_key_spraying(actor), "the bare case is no longer spraying")
+	game.buffered_taps.erase(actor.actor_id)
+	charge_and_release(actor, 0.2)
+	check(game.projectile_serial == serial_before + 2, "an early release fires one key")
+
+	game.attack_ready.erase(1)
+	game.perform_action(1, "charge")
+	game.charge_starts[1] = game._now() - 0.6
+	game._physics_process(1.0 / 60.0)
+	check(game.projectile_serial == serial_before + 2, "holding a full charge does not fire")
+	game.perform_action(1, "fire")
+	check(game.projectile_serial == serial_before + 12 and actor.remaining_parts[0] == "k12", "charged release fires a ten-key blast")
+	var blast: Array = []
+	for id in range(serial_before + 3, serial_before + 13):
+		blast.append(game.projectiles[id])
+	check(blast[0].linear_velocity.normalized().angle_to(blast[9].linear_velocity.normalized()) > 0.03,
+		"volley keys fan out in different directions")
+	victim.health = 8.0
+	game.audio.playback_enabled = true
+	game.audio.stop_all()
+	var cues: int = game.audio.events_played
+	var point: Vector3 = blast[0].global_position
+	game._shot_contact(blast[0], victim, point, Vector3.BACK)
+	game._shot_contact(blast[1], victim, point, Vector3.BACK)
+	check(victim.health == 2.0 and game.audio.events_played == cues + 2, "multiple pellets damage the victim but only the first plays feedback")
+	game._shot_contact(blast[2], victim, point, Vector3.BACK)
+	check(victim.health == 0.0 and game.ui._crosshair.lethal and game.audio.events_played == cues + 3,
+		"a later lethal pellet upgrades the marker without a second hit click")
+	game.audio.playback_enabled = false
+
+	charge_and_release(actor, 0.6)
+	check(actor.remaining_parts == PackedStringArray(["case"]), "a short final volley leaves the empty case")
+	check(game.projectile_serial == serial_before + 20, "the keyboard releases exactly its twenty available keys")
+	check(game.keyboard_keys_left(actor) == 0, "the bare case no longer fires keys")
 
 	# The carcass still throws normally.
 	quick_throw(actor)
@@ -140,6 +168,8 @@ func _run() -> void:
 	check(PackedStringArray(snapshot_actor(actor.actor_id).get("parts", [])).is_empty(), "the snapshot carries a fully depleted keyboard")
 	var last_shot = game.projectiles.get(game.projectile_serial)
 	check(last_shot != null and last_shot.component_id == "case" and last_shot.kind == "keyboard", "the final throw is the persistent keyboard carcass")
+	for shot in game.projectiles.values():
+		game._remove_shot(shot)
 
 	# A keycap hit lands for its standard damage.
 	victim.reset_at(Vector3(0, 50.05, -6))

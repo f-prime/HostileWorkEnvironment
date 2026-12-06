@@ -24,14 +24,16 @@ const DEFAULT_NAME := "Throw"
 const DESK_CREDITS := 2
 const SEAT_SECONDS := 0.5
 const HOT_SEAT_DAMAGE_SCALE := 0.70
-## Key spraying is standard on every keyboard: holding Attack fires one loose
-## keycap at a time. The empty carcass still throws normally.
+## A keyboard tap releases one key; a charged release fires a spread.
 const KEY_SHOT_INTERVAL := 0.1
 const KEY_SHOT_DAMAGE := 3.0
 const KEY_SHOT_KNOCKBACK := 0.6
 const KEY_SHOT_SPEED := 60.0
-const KEY_SHOT_SPREAD := 0.035
 const KEY_SHOT_LIFE := 2.0
+const KEY_BLAST_CHARGE := 0.95 # Allow one input/physics frame of release timing.
+const KEY_BLAST_SIZE := 10
+const KEY_BLAST_RECOVERY := 0.55
+const KEY_BLAST_SPREAD := tan(deg_to_rad(8.0))
 ## Keycaps chip CRT bots: this many keycap hits count as one hit.
 const KEYS_PER_MINION_HIT := 5
 ## Riot Shield: tables and desks carried upright. Front-facing hits within this cone

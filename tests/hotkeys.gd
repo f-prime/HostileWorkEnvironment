@@ -1,5 +1,5 @@
 extends SceneTree
-## Keyboard spraying is standard: holding Attack fires keycaps one at a time.
+## Tap-fired keyboard keys, armor, and CRT-bot interactions.
 
 const Catalog = preload("res://remake/weapon_catalog.gd")
 const Rules = preload("res://remake/loadouts.gd")
@@ -58,7 +58,7 @@ func keycaps() -> Array:
 
 func fire_key(id: int) -> void:
 	game.attack_ready.erase(id)
-	game.perform_action(id, "key_fire")
+	game.perform_action(id, "quick_throw")
 
 
 func _run() -> void:
@@ -101,27 +101,26 @@ func _run() -> void:
 		game.loadouts[id] = PackedStringArray()
 		game.actors[id].protected_until = 0.0
 
-	# Spraying is standard: no Powerups purchase or alt is required.
+	# Key fire is standard: no Powerups purchase or alt is required.
 	check(game.loadouts.get(1, PackedStringArray()).is_empty(), "the test employee has not bought the keyboard")
 	var board = await arm(actor, "keyboard")
-	check(game.is_key_spraying(actor), "holding a keyboard sprays keys without any purchase")
-	game.perform_action(1, "charge", {})
-	check(not game.charge_starts.has(1), "spraying never starts a charged throw")
+	check(game.keyboard_keys_left(actor) == 20, "holding any keyboard enables key shots")
 
 	# One shot: a weak, fast keycap; the key vanishes from the held keyboard.
 	aim_at(actor, victim.position + Vector3.UP * 0.9)
 	var start_health: float = victim.health
 	fire_key(1)
 	var fired := keycaps()
-	check(fired.size() == 1, "key_fire launches one keycap")
+	check(fired.size() == 1, "a tap launches one keycap")
 	if fired.size() == 1:
 		check(is_equal_approx(fired[0].damage, Rules.KEY_SHOT_DAMAGE), "a keycap deals KEY_SHOT_DAMAGE")
 		check(fired[0].linear_velocity.length() > Rules.KEY_SHOT_SPEED * 0.8, "keycaps fly fast")
 	check(not board.remaining_parts.has("k00") and board.remaining_parts[0] == "k01", "the fired key is spent from the held keyboard")
 	var art = board.component_art("k01")
 	check(art != null and art.get_child_count() == 1 and art.get_child(0).visible, "the next key is visible on the held keyboard")
-	game.perform_action(1, "key_fire")
+	game.perform_action(1, "quick_throw")
 	check(keycaps().size() == 1, "keys wait KEY_SHOT_INTERVAL between shots")
+	game.buffered_taps.erase(1)
 	var deadline := Time.get_ticks_msec() + 2000
 	while victim.health >= start_health and Time.get_ticks_msec() < deadline:
 		await physics_frame
@@ -136,7 +135,7 @@ func _run() -> void:
 		loose.armed = false
 		check(not game._recoverable(loose), "a keycap cannot be picked up")
 
-	# Holding Attack (the power_tool input bit) fires at the interval rate.
+	# Holding Attack (the power_tool input bit) no longer auto-fires keys.
 	game._release_hold(1)
 	var npc_board = await arm(victim, "keyboard")
 	aim_at(victim, Vector3(0, 50.9, -30))
@@ -148,15 +147,15 @@ func _run() -> void:
 		await physics_frame
 	game.commands[-1] = {"yaw": victim.aim_yaw, "pitch": 0.0}
 	var held_shots: int = before - npc_board.remaining_parts.size()
-	check(held_shots >= 4 and held_shots <= 7, "holding Attack for 0.5 s fires about five keys (%d)" % held_shots)
+	check(held_shots == 0, "holding Attack doesn't spend keys before release")
 
 	# Every key is spent individually; only the bare carcass remains.
 	for i in 20:
-		if not game.is_key_spraying(victim):
+		if game.keyboard_keys_left(victim) == 0:
 			break
 		fire_key(-1)
 	check(victim.remaining_parts == PackedStringArray(["case"]), "all twenty keys are spent")
-	check(not game.is_key_spraying(victim), "the bare case leaves spray mode")
+	check(game.keyboard_keys_left(victim) == 0, "the bare case has no key shots")
 	game.perform_action(-1, "charge", {})
 	check(game.charge_starts.has(-1), "the case throws normally afterwards")
 	game.charge_starts.erase(-1)

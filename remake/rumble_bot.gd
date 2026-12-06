@@ -2,10 +2,15 @@ class_name RumbleBot
 extends RefCounted
 
 const Catalog = preload("res://remake/weapon_catalog.gd")
-const Rules = preload("res://remake/loadouts.gd")
 const RumbleActor = preload("res://remake/rumble_actor.gd")
 const RumblePickup = preload("res://remake/rumble_pickup.gd")
 
+enum Difficulty { EASY, NORMAL, HARD }
+const AIM_SCALE := [1.75, 1.0, 0.45]
+const LEAD_SCALE := [0.55, 1.0, 1.4]
+const FOLLOW_UP_SCALE := [1.8, 1.0, 0.6]
+
+var difficulty: int = Difficulty.NORMAL
 var skill: float = randf_range(0.45, 0.75)
 var _enemy_id: int = 0
 var _pickup_id: int = -1
@@ -118,6 +123,8 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 	var distance: float = feet.distance_to(enemy.global_position) if has_enemy else INF
 	if _charge_started < 0.0:
 		_hold = Catalog.FULL_CHARGE_SECONDS if distance >= 8.0 else 0.08
+		if game.keyboard_keys_left(actor) > 0:
+			_hold = Catalog.FULL_CHARGE_SECONDS if distance >= 3.5 and distance <= 9.0 else 0.0
 	var engaged: bool = armed and visible_enemy and distance < 17.0 and enemy.protected_until <= now
 	var goal: Vector3 = feet
 	if has_pickup:
@@ -220,8 +227,9 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 		if armed:
 			var charge_factor := lerpf(1.0, 1.45, clampf(_hold / Catalog.FULL_CHARGE_SECONDS, 0.0, 1.0))
 			flight = minf(distance / (float(component.speed) * charge_factor), 1.5)
-		var lead: float = 1.0 if crt_target else skill
-		aim = enemy.global_position + Vector3.UP * target_height + enemy.velocity * flight * lead + (Vector3.ZERO if crt_target else _aim_error) - eye
+		var lead: float = 1.0 if crt_target else minf(1.0, skill * LEAD_SCALE[difficulty])
+		aim = enemy.global_position + Vector3.UP * target_height + enemy.velocity * flight * lead \
+			+ (Vector3.ZERO if crt_target else _aim_error * AIM_SCALE[difficulty]) - eye
 	if aim.length_squared() > 0.001:
 		var yaw: float = atan2(-aim.x, -aim.z)
 		var pitch: float = atan2(aim.y, Vector2(aim.x, aim.z).length())
@@ -232,12 +240,9 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 	actor.aim_pitch = float(input["pitch"])
 	var aligned: bool = visible_enemy and actor.get_aim_direction().dot(aim.normalized()) > 0.97
 	if engaged and aligned and armed:
-		if game.is_key_spraying(actor):
-			# Key spraying is standard: fire one keycap at a time while in range.
-			if now >= _attack_at:
-				game.perform_action(actor.actor_id, "key_fire", {})
-				_charge_started = -1.0
-				_attack_at = now + Rules.KEY_SHOT_INTERVAL + randf_range(0.02, 0.08)
+		if _charge_started < 0.0 and now >= _attack_at and _hold == 0.0:
+			game.perform_action(actor.actor_id, "quick_throw", {})
+			_attack_at = float(game.attack_ready.get(actor.actor_id, now)) + randf_range(0.15, 0.4) * FOLLOW_UP_SCALE[difficulty]
 		elif _charge_started < 0.0 and now >= _attack_at:
 			_charge_kind = actor.weapon_kind
 			_charge_component = component_id
@@ -246,7 +251,8 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 		elif _charge_started >= 0.0 and now - _charge_started >= _hold:
 			game.perform_action(actor.actor_id, "fire", {})
 			_charge_started = -1.0
-			_attack_at = now + float(component.recovery) + randf_range(0.15, 0.4)
+			_attack_at = float(game.attack_ready.get(actor.actor_id, now + float(component.recovery))) \
+				+ randf_range(0.15, 0.4) * FOLLOW_UP_SCALE[difficulty]
 	if has_enemy and visible_enemy and aligned and distance < 1.7 and enemy.protected_until <= now and now >= _shove_at:
 		game.perform_action(actor.actor_id, "shove", {})
 		_charge_started = -1.0

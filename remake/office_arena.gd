@@ -33,12 +33,10 @@ const FLOOR: Color = Color("ddd6c4")
 const TILE_FLOOR: Color = Color("92938a")
 const TILE_WALL: Color = Color("bdbbb0")
 const CEILING := Color("b9b5a9")
-const DISCO_TILE := Color("21152e")
 const HELIPAD_LIGHT := Color("ffce7a")
 const Catalog = preload("res://remake/weapon_catalog.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const Yard = preload("res://remake/grounds_finishes.gd")
-const DiscoShader = preload("res://remake/disco_tiles.gdshader")
 # Unique batch keys for the finishes in the ground-floor Accounts bay.
 const BAY_CARPET := Color("#756969")
 const BAY_PAPER := Color("#704248")
@@ -68,7 +66,6 @@ var _batches: Dictionary[Color, Array] = {}
 var _panel_art: Dictionary[int, Array] = {}
 var _panel_batches: Dictionary[Color, MultiMesh] = {}
 var _breached_panels: Dictionary[int, bool] = {}
-var _disco_material: ShaderMaterial
 var _workstation_environment: Environment
 var _workstation_fog: FogVolume
 var _office_fire: MultiMeshInstance3D
@@ -590,6 +587,12 @@ func _build_annex() -> void:
 			"filing_wall":
 				var edge := Vector3.BACK.rotated(Vector3.UP, yaw) * 1.25
 				_wall(at - edge, at + edge)
+			"table":
+				var table := _pickup(entry.kind, at, yaw)
+				if at in [Vector3(-18, 0, 13.5), Vector3(3.5, 0, 6.5)]:
+					_pickup("apple", at + Vector3.RIGHT * 0.35, 0.0, table)
+				elif at in [Vector3(16.95, 0, 13.5), Vector3(-5, 3.6, -12)]:
+					_pickup("sandwich", at + Vector3.RIGHT * 0.35, 0.0, table)
 			_:
 				_pickup(entry.kind, at, yaw)
 
@@ -757,10 +760,6 @@ func _flush_art() -> void:
 		mesh.material = material
 		if color == preload("res://remake/junkyard_layout.gd").DIRT:
 			mesh.material = preload("res://remake/junkyard_layout.gd").dirt_material()
-		if color == DISCO_TILE:
-			_disco_material = ShaderMaterial.new()
-			_disco_material.shader = DiscoShader
-			mesh.material = _disco_material
 		if color in Yard.MAPS:
 			mesh.material = Yard.material(color, true)
 		if color in BAY_FINISHES:
@@ -1237,7 +1236,7 @@ func _build_main_entrance() -> void:
 	_stair_flight(Vector3(8.1, y, 25.8), Vector3(8.1, 0, 18.8), 3.2)
 
 
-func _stair_flight(start: Vector3, end: Vector3, width: float, tread_finish: Color = Yard.CAST) -> void:
+func _stair_flight(start: Vector3, end: Vector3, width: float) -> void:
 	var along := Vector3(end.x - start.x, 0, end.z - start.z)
 	var across := along.normalized().cross(Vector3.UP) * width * 0.5
 	var body := StaticBody3D.new()
@@ -1258,7 +1257,7 @@ func _stair_flight(start: Vector3, end: Vector3, width: float, tread_finish: Col
 		size = Vector3(size.z, size.y, size.x)
 	for index in steps:
 		var at := start.lerp(end, (float(index) + 0.5) / float(steps))
-		_box(at - Vector3.UP * 0.11, size, tread_finish)
+		_box(at - Vector3.UP * 0.11, size, Yard.CAST)
 		var edge := size
 		edge.y = 0.016
 		edge.x = 0.035 if absf(along.x) > 0 else size.x*0.98
@@ -1270,11 +1269,11 @@ func _build_roof_stairwell() -> void:
 	var z := STAIRWELL_ENTRY.z
 	var x := -23.0
 	var y := GROUNDS_Y + 0.02 # Keep the entry landing above the lawn and flush with the first flight.
-	_box(Vector3(-20.7, y - 0.1, z), Vector3(4.6, 0.2, 3.6), DISCO_TILE, true)
+	_box(Vector3(-20.7, y - 0.1, z), Vector3(4.6, 0.2, 3.6), FLOOR, true)
 	for flight in 3:
 		var start := Vector3(x + 4.6, y, z)
 		var end := Vector3(start.x + 8.0, lerpf(GROUNDS_Y, ROOF_Y, float(flight + 1) / 3.0), z)
-		_stair_flight(start, end, 3.6, DISCO_TILE)
+		_stair_flight(start, end, 3.6)
 		for side in [-1,1]:
 			# Handrail follows the continuous flight; its mounts remain visual.
 			var rail := BoxMesh.new()
@@ -1285,31 +1284,26 @@ func _build_roof_stairwell() -> void:
 			art.position = (start+end)*0.5+Vector3(0,0.9,1.67*side)
 			art.rotation.z = atan2(end.y-start.y,end.x-start.x)
 			add_child(art)
-		_box(end + Vector3(2.3, -0.1, 0), Vector3(4.6, 0.2, 3.6), DISCO_TILE, true)
+		_box(end + Vector3(2.3, -0.1, 0), Vector3(4.6, 0.2, 3.6), FLOOR, true)
 		for side in [-1.0, 1.0]:
 			var wall_height := end.y - start.y + 3.3
-			_box(Vector3(start.x + 4, start.y + wall_height * 0.5 - 0.15, z + side * 1.8), Vector3(8, wall_height, 0.18), DISCO_TILE, true)
+			_box(Vector3(start.x + 4, start.y + wall_height * 0.5 - 0.15, z + side * 1.8), Vector3(8, wall_height, 0.18), INK, true)
 			if flight != 2 or side == -1.0:
-				_box(end + Vector3(2.3, 1.5, side * 1.8), Vector3(4.6, 3, 0.18), DISCO_TILE, true)
+				_box(end + Vector3(2.3, 1.5, side * 1.8), Vector3(4.6, 3, 0.18), INK, true)
 		x += 12.6
 		y = end.y
 	for side in [-1.0, 1.0]:
-		_box(Vector3(-20.7, GROUNDS_Y + 1.5, z + side * 1.8), Vector3(4.6, 3, 0.18), DISCO_TILE, true)
-	_box(Vector3(-23, GROUNDS_Y + 1.5, z), Vector3(0.18, 3, 3.6), DISCO_TILE, true)
-	_box(Vector3(19.4, ROOF_Y + 0.65, z), Vector3(0.18, 1.3, 3.6), DISCO_TILE, true)
+		_box(Vector3(-20.7, GROUNDS_Y + 1.5, z + side * 1.8), Vector3(4.6, 3, 0.18), INK, true)
+	_box(Vector3(-23, GROUNDS_Y + 1.5, z), Vector3(0.18, 3, 3.6), INK, true)
+	_box(Vector3(19.4, ROOF_Y + 0.65, z), Vector3(0.18, 1.3, 3.6), INK, true)
 	# Span only the gap from the top landing to the outside face of the facade.
 	var bridge_start := z + 1.8
 	var bridge_end := -18.0 - 0.09
 	var bridge_z := (bridge_start + bridge_end) * 0.5
 	var bridge_length := bridge_end - bridge_start
-	_box(Vector3(17.1, ROOF_Y - 0.1, bridge_z), Vector3(4.6, 0.2, bridge_length), DISCO_TILE, true)
+	_box(Vector3(17.1, ROOF_Y - 0.1, bridge_z), Vector3(4.6, 0.2, bridge_length), PETROL, true)
 	for x_edge in [14.8, 19.4]:
-		_box(Vector3(x_edge, ROOF_Y + 0.6, bridge_z), Vector3(0.12, 1.2, bridge_length), DISCO_TILE, true)
-
-
-func set_disco_animation(active: bool) -> void:
-	if _disco_material:
-		_disco_material.set_shader_parameter("animate_tiles", active)
+		_box(Vector3(x_edge, ROOF_Y + 0.6, bridge_z), Vector3(0.12, 1.2, bridge_length), INK, true)
 
 
 func _build_helipad() -> void:

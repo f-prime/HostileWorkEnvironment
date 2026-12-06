@@ -14,6 +14,14 @@ func check(value: bool, message: String) -> void:
 		push_error("Private Session: " + message)
 
 
+func check_food(game: Node) -> void:
+	var available := {}
+	for prop: RumblePickup in game.pickups.values():
+		if prop.available:
+			available[prop.kind] = true
+	check(available.has("apple") and available.has("sandwich"), "%s has both healing foods available" % game.map_id)
+
+
 func _run() -> void:
 	var game = Scene.instantiate()
 	root.add_child(game)
@@ -21,6 +29,23 @@ func _run() -> void:
 	await physics_frame
 	game.ui.private_session_requested.emit()
 	var menu = game.menu
+	var music := AudioServer.get_bus_index("Music")
+	var ambience := AudioServer.get_bus_index("Ambience")
+	var old_music: float = menu.music_volume
+	var ambience_db := AudioServer.get_bus_volume_db(ambience)
+	menu.music_volume = 0.0
+	menu._changed()
+	check(AudioServer.is_bus_mute(music) and AudioServer.get_bus_volume_db(ambience) == ambience_db,
+		"music can be muted without changing the ambience mix")
+	menu.music_volume = 0.4
+	menu._changed()
+	menu.save_settings()
+	menu.music_volume = 1.0
+	menu._load_settings()
+	check(is_equal_approx(menu.music_volume, 0.4) and is_equal_approx(AudioServer.get_bus_volume_db(music), linear_to_db(0.4)),
+		"music applies live and its saved level reloads")
+	menu.music_volume = old_music
+	menu._changed()
 	check(menu.is_open and menu._private_options.visible, "the main menu opens the private game options")
 	menu._private_apply.pressed.emit()
 	var actor: RumbleActor = game.actors.get(1)
@@ -40,9 +65,17 @@ func _run() -> void:
 	menu.open_menu()
 	menu._private_button.pressed.emit()
 	menu._private_bots.select(7)
+	menu._private_difficulty.select(0)
 	menu._private_apply.pressed.emit()
 	check(game.actors.size() == 8 and game.brains.size() == 7, "all seven bots can join the active map")
 	check(game.actors[1] == actor and game.arena == arena, "adding bots preserves the map and player")
+	var brain: RumbleBot = game.brains[-1]
+	check(brain.difficulty == RumbleBot.Difficulty.EASY, "new bots use the selected difficulty")
+	menu._private_button.pressed.emit()
+	menu._private_difficulty.select(2)
+	menu._private_apply.pressed.emit()
+	check(game.brains[-1] == brain and brain.difficulty == RumbleBot.Difficulty.HARD,
+		"changing difficulty updates the existing bots in place")
 	menu._private_button.pressed.emit()
 	check(menu._private_bots.selected == 7, "reopening options reflects the current count")
 	menu._private_bots.select(2)
@@ -55,6 +88,8 @@ func _run() -> void:
 	check(game.map_id == "annex" and game.phase == "running" and game.desk_kits.is_empty(),
 		"changing to The Atrium goes straight into play")
 	check(game.actors.size() == 3 and not game.pickups.is_empty(), "switching maps loads new props and the selected roster")
+	check_food(game)
+	check(game.brains[-1].difficulty == RumbleBot.Difficulty.HARD, "map changes retain bot difficulty")
 	game.actors[1].score = 12
 	menu._private_button.pressed.emit()
 	menu._private_restart.pressed.emit()
@@ -70,6 +105,7 @@ func _run() -> void:
 		await physics_frame
 		check(game.map_id == map_id and game.phase == "running" and game.actors.size() == 1,
 			"%s also loads directly into solo play" % map_id)
+		check_food(game)
 	game.leave_session()
 	check(game.phase == "lobby" and not game.private_session and game.actors.is_empty()
 		and not menu._private_button.visible, "leaving restores the regular lobby")
@@ -79,6 +115,7 @@ func _run() -> void:
 	check(game.phase == "setup" and game.desk_kits.has(1) and game.brains.size() == game.MIN_ENTITIES - 1,
 		"ordinary games still use Morning Brief and the automatic roster")
 	var bot: RumbleActor = game.actors[-1]
+	check(game.brains[-1].difficulty == RumbleBot.Difficulty.NORMAL, "public matches always use Normal")
 	bot.reset_at(Vector3(0, 50, 0))
 	var origin := bot.interaction_eye()
 	var prop = game.pickups.values().front()

@@ -7,7 +7,7 @@ signal leave_requested
 signal open_changed(open: bool)
 signal settings_changed
 signal private_options_requested
-signal private_options_applied(map_id: String, bots: int, restart: bool)
+signal private_options_applied(map_id: String, bots: int, restart: bool, difficulty: int)
 
 const SETTINGS_PATH := "user://session_settings.cfg"
 const DEFAULT_SERVER_ADDRESS := "108.61.215.215"
@@ -33,6 +33,7 @@ const NUMERIC_SETTINGS := {
 	"master_volume": [0.0, 1.0, 1.0],
 	"sfx_volume": [0.0, 1.0, 0.794328],
 	"ambience_volume": [0.0, 1.0, 0.398107],
+	"music_volume": [0.0, 1.0, 0.251189],
 }
 
 var is_open: bool = false
@@ -42,6 +43,7 @@ var fov: float = 78.0
 var master_volume: float = 1.0
 var sfx_volume: float = 0.794328
 var ambience_volume: float = 0.398107
+var music_volume: float = 0.251189
 var reduced_motion: bool = false
 var reduced_flashes: bool = false
 ## Main implements the sprint latch using this preference (or settings.toggle_sprint).
@@ -59,7 +61,7 @@ var settings: Dictionary:
 		return {
 			"mouse_sensitivity": mouse_sensitivity, "fov": fov,
 			"master_volume": master_volume, "sfx_volume": sfx_volume,
-			"ambience_volume": ambience_volume, "reduced_motion": reduced_motion,
+			"ambience_volume": ambience_volume, "music_volume": music_volume, "reduced_motion": reduced_motion,
 			"reduced_flashes": reduced_flashes, "player_name": player_name,
 			"toggle_sprint": toggle_sprint,
 		}
@@ -86,6 +88,7 @@ var _private_button: Button
 var _private_options: VBoxContainer
 var _private_map: OptionButton
 var _private_bots: OptionButton
+var _private_difficulty: OptionButton
 var _private_apply: Button
 var _private_restart: Button
 
@@ -136,7 +139,7 @@ func set_private_session(active: bool) -> void:
 	_private_button.visible = active
 
 
-func open_private_options(maps: Dictionary, map_id: String, bots: int, max_bots: int) -> void:
+func open_private_options(maps: Dictionary, map_id: String, bots: int, max_bots: int, difficulty: int) -> void:
 	open_menu()
 	_home.hide()
 	_private_map.clear()
@@ -150,6 +153,7 @@ func open_private_options(maps: Dictionary, map_id: String, bots: int, max_bots:
 	for count in max_bots + 1:
 		_private_bots.add_item(str(count))
 	_private_bots.select(bots)
+	_private_difficulty.select(difficulty)
 	_private_apply.text = "APPLY" if match_active else "START SESSION"
 	_private_restart.visible = match_active
 	_private_options.show()
@@ -406,7 +410,7 @@ func restore_default_bindings() -> void:
 
 
 func _apply_audio() -> void:
-	for bus: String in ["Master", "SFX", "Ambience"]:
+	for bus: String in ["Master", "SFX", "Ambience", "Music"]:
 		var index := AudioServer.get_bus_index(bus)
 		if index < 0:
 			continue
@@ -462,6 +466,7 @@ func _build_ui() -> void:
 	_slider("Master volume", "master_volume", 0.01)
 	_slider("SFX volume", "sfx_volume", 0.01)
 	_slider("Ambience volume", "ambience_volume", 0.01)
+	_slider("Music volume", "music_volume", 0.01)
 	for key: String in ["reduced_motion", "reduced_flashes", "toggle_sprint"]:
 		var toggle := CheckButton.new()
 		toggle.text = key.capitalize()
@@ -506,6 +511,13 @@ func _build_ui() -> void:
 	_private_bots.accessibility_name = "Bots"
 	_private_bots.custom_minimum_size.y = 44
 	_private_options.add_child(_private_bots)
+	_label(_private_options, "Bot difficulty", 16)
+	_private_difficulty = OptionButton.new()
+	_private_difficulty.accessibility_name = "Bot difficulty"
+	_private_difficulty.custom_minimum_size.y = 44
+	for label in ["Easy", "Normal", "Hard"]:
+		_private_difficulty.add_item(label)
+	_private_options.add_child(_private_difficulty)
 	_private_apply = _button(_private_options, "START SESSION", _apply_private_options.bind(false))
 	_private_restart = _button(_private_options, "RESTART CURRENT MAP", _apply_private_options.bind(true))
 	_button(_private_options, "BACK", _back_from_private_options)
@@ -588,7 +600,7 @@ func _show_settings(enabled: bool) -> void:
 
 
 func _apply_private_options(restart: bool) -> void:
-	private_options_applied.emit(str(_private_map.get_selected_metadata()), _private_bots.selected, restart)
+	private_options_applied.emit(str(_private_map.get_selected_metadata()), _private_bots.selected, restart, _private_difficulty.selected)
 
 
 func _back_from_private_options() -> void:

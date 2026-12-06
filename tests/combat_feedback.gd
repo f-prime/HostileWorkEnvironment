@@ -103,7 +103,7 @@ func _run() -> void:
 		Transform3D(Basis.IDENTITY, at), Vector3.BACK * 60.0)
 	var health_before: float = actor.health
 	game._shot_contact(shot, shield, at, Vector3.FORWARD)
-	check(game.ui._crosshair.block_left > 0.0, "a confirmed block shows the shield cue")
+	check(game.ui._crosshair.block_left > 0.0 and not game.ui._crosshair.block_cracked, "a full block shows the intact shield")
 	check(game.audio.events_played == before_audio + 2, "the defender hears a clack alongside the prop impact")
 	check(actor.health == health_before and game.ui._crosshair.hit_left == 0.0, "a full block deals no damage and shows no hitmarker")
 
@@ -119,6 +119,23 @@ func _run() -> void:
 	game._shot_contact(shot, shield, at, Vector3.FORWARD)
 	check(game.ui._crosshair.block_left == 0.0 and game.ui._crosshair.hit_left == 0.0, "unattended cover gives neither reticle cue")
 	check(game.audio.events_played == before_audio + 1, "unattended cover only plays its world impact")
+
+	# A heavy component overmatches a small prop without dealing its full damage.
+	var light_shield = await arm(actor, "phone")
+	game.ui._crosshair.clear()
+	actor.protected_until = 0.0
+	at = light_shield.global_position
+	game.projectile_serial += 1
+	shot = game._spawn_shot(game.projectile_serial, victim.actor_id, "chair", "base", 0.0,
+		Transform3D(Basis.IDENTITY, at), Vector3.BACK * 12.0)
+	shot.mass = 10.0
+	shot.damage = 20.0
+	health_before = actor.health
+	game._shot_contact(shot, light_shield, at, Vector3.FORWARD)
+	check(actor.health < health_before and actor.health > health_before - 20.0,
+		"a lighter held prop reduces damage without stopping it")
+	check(game.ui._crosshair.block_left > 0.0 and game.ui._crosshair.block_cracked,
+		"penetrating damage shows a cracked shield to the defender")
 	game.audio.playback_enabled = audio_was_enabled
 
 	# A short press throws one normal piece and never starts a charge.

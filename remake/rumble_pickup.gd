@@ -116,20 +116,6 @@ func _ready() -> void:
 	_refresh_geometry()
 
 
-## Key spraying: keycaps already fired from the front key row, hidden one by one.
-var keys_fired := 0
-
-
-func show_keys_fired(count: int) -> void:
-	keys_fired = count
-	for id in remaining_parts:
-		var art := component_art(id)
-		if not art or not Loadouts.is_key_row(id):
-			continue
-		for i in art.get_child_count():
-			(art.get_child(i) as Node3D).visible = id != remaining_parts[0] or i >= count
-
-
 func set_parts(ids: PackedStringArray) -> void:
 	var canonical := PackedStringArray()
 	for id in Catalog.component_ids(kind):
@@ -506,7 +492,6 @@ func reset_home(pose: Transform3D, full_parts: PackedStringArray) -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	set_parts(full_parts)
-	show_keys_fired(0)
 	for body: RigidBody3D in _bodies.values():
 		body.freeze = true
 		body.global_transform = pose

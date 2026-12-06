@@ -141,7 +141,7 @@ func run() -> void:
 				expected_kinds.append(str(entry.kind))
 	var built_kinds: PackedStringArray = []
 	for spawn: Dictionary in game.arena.pickup_spawns:
-		if spawn.kind != "ceiling_light":
+		if spawn.kind not in ["ceiling_light", "apple", "sandwich"]:
 			built_kinds.append(str(spawn.kind))
 	check(built_kinds == expected_kinds,
 		"the multiplayer Atrium builds the bundled fixtures and pickup order")

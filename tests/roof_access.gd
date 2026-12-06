@@ -54,18 +54,9 @@ func _run() -> void:
 		check(game.get_world_3d().direct_space_state.intersect_ray(probe).is_empty(),
 			"Stair landing and rails stay outside the office roof at x=%s" % x)
 	check(game.roof.flight_at.is_equal_approx(RumbleArena.HELIPAD_CENTER), "Helicopter parks at the painted helipad center")
-	var flashes := game.menu.reduced_flashes
-	var motion := game.menu.reduced_motion
-	game.menu.reduced_flashes = true
-	game.menu.settings_changed.emit()
-	check(game.arena._disco_material.get_shader_parameter("animate_tiles") == false, "Reduced Flashes freezes the disco tiles")
-	game.menu.reduced_flashes = false
-	game.menu.reduced_motion = false
-	game.menu.settings_changed.emit()
-	check(game.arena._disco_material.get_shader_parameter("animate_tiles") == true, "Normal settings animate the disco tiles")
-	game.menu.reduced_flashes = flashes
-	game.menu.reduced_motion = motion
-	game.menu.settings_changed.emit()
+	check(not game.arena._materials.has(Color("21152e")), "Hostile HQ has no disco material")
+	check(game.arena._materials.has(RumbleArena.INK) and game.arena._materials.has(RumbleArena.FLOOR)
+		and game.arena._materials.has(RumbleArena.PETROL), "the stairwell uses the original neutral palette")
 	player = game._spawn_actor(1, "Helicopter pilot", false)
 	opponent = game._spawn_actor(2, "Ground defender", false)
 	opponent.protected_until = 0.0

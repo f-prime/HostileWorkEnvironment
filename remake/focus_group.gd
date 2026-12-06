@@ -93,6 +93,10 @@ func build(arena) -> void:
 		arena._desk(Vector3(0,0.02,9.7).rotated(Vector3.UP,yaw),yaw,true)
 		arena.spawn_points.append(Vector3(0,0.05,13).rotated(Vector3.UP,yaw))
 		extra_supplies.append(arena._pickup(["bin","cabinet","plant","extinguisher"][seat%4],Vector3(0,0.02,14.6).rotated(Vector3.UP,yaw+0.18)))
+	# Food rests on perimeter tiles that stay at floor level during the Tank set.
+	for side: float in [-1.0, 1.0]:
+		arena._pickup("apple", Vector3(side * 6.8, 0.02, 14.6))
+		arena._pickup("sandwich", Vector3(side * 6.8, 0.02, -10.8))
 	for side in 4:
 		var yaw := side*PI/2
 		for row in 2:
