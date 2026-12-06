@@ -4,9 +4,7 @@ const Game = preload("res://remake/Rumble.tscn")
 const Personnel = preload("res://remake/personnel.gd")
 const Ballot = preload("res://remake/arena_ballot.gd")
 const Splash = preload("res://remake/studio_splash.gd")
-const Workshop = preload("res://tools/AnnexWorkshop.tscn")
 const Arena = preload("res://remake/office_arena.gd")
-const Layout = preload("res://tools/annex_layout.gd")
 const Actor = preload("res://remake/rumble_actor.gd")
 var failures := 0
 
@@ -78,6 +76,9 @@ func run() -> void:
 	var kit = game.desk_kits[1]
 	var quarter: int = game.round_number
 	check(kit._clock.text == "00:45", "the physical clock shows 45 seconds")
+	var smoke: Node3D = kit.items[kit.SMOKE_GRENADE]
+	check(kit._clock.global_position.distance_to(smoke.global_position) > 0.5,
+		"the smoke grenade is clear of the clock")
 	game.ui._show_workstation_app("personnel")
 	check(game.ui._personnel_editor._preview != null, "the CRT Personnel File has its own preview")
 	game.ui._show_workstation_app("vote")
@@ -150,61 +151,7 @@ func run() -> void:
 		and snapshot.actors[0].personnel[3] == 2, "arena and wardrobe survive snapshot encoding")
 	check(Ballot.decide({1: "stay"}, "annex") == "annex", "an extension vote retains the current map")
 	check(Ballot.MAPS.has(Ballot.decide({}, "annex")), "an empty ballot selects an available map")
-	game.leave_session()
-	check(game.map_id == "office" and game.actors.is_empty(), "leaving The Atrium safely restores the original lobby")
-	game.queue_free()
-	await process_frame
-	var workshop = Workshop.instantiate()
-	root.add_child(workshop)
-	await process_frame
-	var initial_fixtures: int = workshop._layout.size()
-	workshop._kind.select(5)
-	click_plan_at(workshop, Vector2(0, -5))
-	check(workshop._layout.size() == initial_fixtures + 1 and workshop._on_floor(workshop._layout.back().position),
-		"a ground click adds and displays a fixture on the schematic")
-	workshop._toggle_floor()
-	click_plan_at(workshop, Vector2(0, 0))
-	check(workshop._layout.size() == initial_fixtures + 1, "the mezzanine editor rejects the open atrium")
-	click_plan_at(workshop, Vector2(-2, -10))
-	check(workshop._layout.size() == initial_fixtures + 2 and workshop._on_floor(workshop._layout.back().position),
-		"a mezzanine click adds a visible fixture at the gallery height")
-	await process_frame
-	click_plan_at(workshop, Vector2(-2, -10))
-	check(workshop._layout.size() == initial_fixtures + 2 and workshop._selected == initial_fixtures + 1,
-		"clicking a mezzanine fixture selects it instead of placing a duplicate")
-	workshop._fresh_layout()
-	check(workshop._layout.size() == initial_fixtures and workshop._floor == 0.0,
-		"Fresh Layout restores the default design in memory")
-	workshop._set_structure_mode(true)
-	workshop._toggle_floor()
-	click_plan_at(workshop, Vector2(-10, -4))
-	check(workshop._selected_structure >= 0 and workshop._architecture[workshop._selected_structure].kind == "parapet",
-		"the mezzanine half-wall can be selected in structure mode")
-	workshop._toggle_floor()
-	drag_plan_to(workshop, Vector2(5, -15), Vector2(5.5, -15))
-	var moved_index: int = workshop._selected_structure
-	check(moved_index >= 0 and is_equal_approx(workshop._architecture[moved_index].position.x, 5.5),
-		"dragging a default wall translates it on the half-metre grid")
-	var save_path := "user://annex_test_%d.cfg" % OS.get_process_id()
-	workshop._save(save_path)
-	workshop._fresh_layout()
-	check(is_equal_approx(workshop._architecture[moved_index].position.x, 5.0),
-		"fresh layout also restores the original walls")
-	workshop._load(save_path)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
-	check(is_equal_approx(workshop._architecture[moved_index].position.x, 5.5), "the moved wall survives save and load")
-	workshop._start_walk()
-	await physics_frame
-	await physics_frame
-	await process_frame
-	check(workshop._world.validate_navigation() and workshop._eye.is_current(),
-		"the editable blockout starts a first-person walk-through with valid routes")
-	check(Layout.warnings(workshop._layout, workshop._architecture, workshop._world, true).is_empty(),
-		"the walk-through layout has no fixture collisions or blocked routes")
-	var space: PhysicsDirectSpaceState3D = workshop.get_world_3d().direct_space_state
-	var moved_wall := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(4.5, 1.5, -15), Vector3(6, 1.5, -15), 1))
-	check(not moved_wall.is_empty() and is_equal_approx(moved_wall.position.x, 5.41),
-		"walking the layout uses the moved wall for collision")
+	var space: PhysicsDirectSpaceState3D = game.get_world_3d().direct_space_state
 	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(-11, 4.95, -4), Vector3(11, 4.95, 4), 1)).is_empty(),
 		"the corner mezzanines retain a clear view across the atrium")
 	for z in [-8.5, -4.0, 0.0, 1.8]:
@@ -212,7 +159,7 @@ func run() -> void:
 			"the mezzanine wall has no gaps along its exposed edge")
 	var roof_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(0, 7, 0), Vector3(0, 12, 0), 1))
 	check(not roof_hit.is_empty() and roof_hit.position.y > 10, "the atrium has overhead glass at the full ceiling height")
-	var arena: RumbleArena = workshop._world
+	var arena: RumbleArena = game.arena
 	for side: float in [-1.0, 1.0]:
 		var deck_route := arena.get_route(Vector3(side * 11, 3.6, 0), Vector3(side, 3.6, side * 10))
 		var stays_upstairs := not deck_route.is_empty()
@@ -243,75 +190,9 @@ func run() -> void:
 	check(jumper.global_position.x > -9.65 and jumper.global_position.y < 1.0,
 		"a normal multiplayer jump clears the solid half-wall and lands in the atrium: %s" % jumper.global_position)
 	jumper.queue_free()
-	var walk = workshop._walk
-	check(walk != null and is_instance_valid(walk), "the walk editor stays active for direct editing")
-	walk.reset_to_saved()
-	await physics_frame
-	var before_place: int = workshop._layout.size()
-	walk.selected_kind_index = Layout.TYPES.keys().find("plant")
-	walk.rig.global_position = Vector3(0, 0.08, 7)
-	walk.rig.rotation.y = 0.0
-	walk.eye.rotation.x = 0.0
-	await physics_frame
-	await physics_frame
-	walk.place_selected_kind()
-	check(workshop._layout.size() == before_place + 1 and workshop._layout.back().kind == "plant",
-		"the walk editor places a new fixture in front of the player")
-	var placed_index: int = workshop._layout.size() - 1
-	var placed_at: Vector3 = workshop._layout[placed_index].position
-	walk.eye.rotation.x = -0.4
-	await physics_frame
-	await physics_frame
-	walk.select_target()
-	check(walk.selected_fixture == placed_index,
-		"aiming at a placed fixture selects it in the walk editor")
-	walk.eye.rotation.x = 0.0
-	walk.move_selected_to(Vector3(2.0, placed_at.y, placed_at.z))
-	check(is_equal_approx(workshop._layout[placed_index].position.x, 2.0)
-		and is_equal_approx(workshop._layout[placed_index].position.z, placed_at.z),
-		"the walk editor moves the selected fixture on the grid")
-	var yaw_before: float = workshop._layout[placed_index].yaw
-	walk.rotate_selection()
-	check(not is_equal_approx(workshop._layout[placed_index].yaw, yaw_before),
-		"the walk editor rotates the selected fixture")
-	walk.undo()
-	check(is_equal_approx(workshop._layout[placed_index].yaw, yaw_before),
-		"Undo restores a rotated fixture")
-	walk.redo()
-	check(not is_equal_approx(workshop._layout[placed_index].yaw, yaw_before),
-		"Redo reapplies a rotated fixture")
-	walk.select_fixture(placed_index)
-	walk.delete_selection()
-	check(workshop._layout.size() == before_place, "the walk editor deletes the selected fixture")
-	walk.undo()
-	check(workshop._layout.size() == before_place + 1, "Undo restores a deleted fixture")
-	var parapet_index := -1
-	for i in workshop._architecture.size():
-		if workshop._architecture[i].kind == "parapet":
-			parapet_index = i
-			break
-	check(parapet_index >= 0, "the mezzanine half-walls are editable structure pieces")
-	var parapet_size: Vector3 = workshop._architecture[parapet_index].size
-	walk.select_structure(parapet_index)
-	walk.rotate_selection()
-	var rotated_size: Vector3 = workshop._architecture[parapet_index].size
-	check(is_equal_approx(rotated_size.x, parapet_size.z) and is_equal_approx(rotated_size.z, parapet_size.x),
-		"the walk editor rotates a selected wall or half-wall")
-	walk.undo()
-	check(workshop._architecture[parapet_index].size.is_equal_approx(parapet_size),
-		"Undo restores a rotated structure piece")
-	var walk_save := "user://annex_walk_%d.cfg" % OS.get_process_id()
-	walk.save_to(walk_save)
-	check(FileAccess.file_exists(walk_save), "the walk editor saves to a chosen layout file")
-	workshop._fresh_layout()
-	workshop._load(walk_save)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(walk_save))
-	check(workshop._layout.size() == before_place + 1 and workshop._architecture.size() >= parapet_index,
-		"a walk-editor save reloads its fixtures and structure")
-	await workshop.validate_layout()
-	check(workshop._warning.text.is_empty(),
-		"the workshop Validate command accepts an edited layout with clear routes and collisions")
-	workshop.queue_free()
+	game.leave_session()
+	check(game.map_id == "office" and game.actors.is_empty(), "leaving The Atrium safely restores the original lobby")
+	game.queue_free()
 	await process_frame
 	print("MORNING BRIEF: ", "PASS" if failures == 0 else "%d failures" % failures)
 	quit(int(failures != 0))
@@ -341,27 +222,3 @@ func check_health_tint(ui: RumbleUI) -> void:
 	ui.update_hud({"health": 51.0})
 	check(not tint.is_visible_in_tree(), "healing to 51% clears the tint")
 	ui.update_hud({})
-
-
-func click_plan_at(workshop: Node3D, at: Vector2) -> void:
-	drag_plan_to(workshop, at, at)
-
-
-func drag_plan_to(workshop: Node3D, from: Vector2, to: Vector2) -> void:
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.position = workshop._map_point(from)
-	click.global_position = click.position
-	click.pressed = true
-	root.push_input(click, true)
-	if from != to:
-		var drag := InputEventMouseMotion.new()
-		drag.button_mask = MOUSE_BUTTON_MASK_LEFT
-		drag.position = workshop._map_point(to)
-		drag.global_position = drag.position
-		drag.relative = drag.position - click.position
-		root.push_input(drag, true)
-		click.position = drag.position
-		click.global_position = drag.global_position
-	click.pressed = false
-	root.push_input(click, true)

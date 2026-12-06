@@ -83,6 +83,7 @@ On the host, use `readlink /opt/hwe/current` to see the deployed revision, `jour
 
 ## Play
 
+- Choose **Private Session** to load any built-in map or locally published custom map with 0–7 bots. Play starts immediately with no Morning Brief or round timer. Open **Esc / Start → Private Session** to change the map, adjust the bot count in place, or restart the current map.
 - Before each four-minute round, **Morning Brief** gives you 45 seconds in your cubicle chair. The physical desk clock shows the countdown. Use the CRT for loadouts, cosmetics, and optional voting on the next map, or pick up desk props to mess around with coworkers.
 - Face your monitor and press **Interact** to use it. **Slacquer → #general** opens first; **Powerups** lets you spend your two credits. **Esc / B** returns to free look and keeps your draft. At zero you stand beside your chair. Late arrivals during regulation spawn on the main floor; after the recap everyone returns to their desks.
 - One KO earns one point. A positive tied lead at time expiry triggers up to thirty seconds of overtime: take the outright lead to win. A remaining tie is a draw.
@@ -145,7 +146,7 @@ python3 tools/run_remake_dedicated.py --clients 8
 
 Rendered input integration can also be checked with `python3 tools/run_remake_input.py` on an active Linux display. The wrapper isolates settings so the test cannot overwrite your controls.
 
-The primary runner runs the catalog, actor, furniture, projectile, keyboard, integration, navigation, replication, minimap geometry, floor manager, killstreak, visual-feedback, hit/block feedback, Atrium-surface, and roof suites. It isolates settings, bounds process lifetimes, and requires a zero exit, the expected pass marker, and no Godot errors. The dedicated runner checks protocol rejection, physical-state replication/lifecycle, killstreak snapshot state, and rosters with up to eight real client processes.
+The primary runner runs the catalog, actor, furniture, projectile, keyboard, integration, navigation, replication, minimap geometry, floor manager, killstreak, visual-feedback, hit/block feedback, private-session, Atrium-surface, and roof suites. It isolates settings, bounds process lifetimes, and requires a zero exit, the expected pass marker, and no Godot errors. The dedicated runner checks protocol rejection, physical-state replication/lifecycle, killstreak snapshot state, and rosters with up to eight real client processes.
 
 `tools/run_remake_tests.py` and older component/gameplay/drop/endurance checks are retained historical tests of retired kinematic contracts, not the primary acceptance suite or a promised passing command. Isolated joint-stress checks and sampled timing/RSS describe only those scenarios, not eight-human balance, WAN reliability, or commercial performance.
 
@@ -210,15 +211,7 @@ local copy of the map file; the editor does not upload files to the server.
 Run the focused schema, file-round-trip, ballot, and runtime-arena test with
 `godot --headless --path . --script res://tests/custom_map_library.gd`.
 
-### The Atrium Blockout Workshop
-
-Open `tools/AnnexWorkshop.tscn` and run the current scene in Godot, or run `godot --path . res://tools/AnnexWorkshop.tscn`. The workshop is a local authoring tool; multiplayer matches never load it. When a saved layout exists, the workshop opens it, otherwise it starts from the current Atrium design. Matches build The Atrium from the bundled `remake/annex_layout.cfg`, which ships in exports so hosts, clients, and dedicated servers get identical fixtures and pickup order.
-
-The overhead plan shows walls, doors, stairs, and half-walls. Select a prop type and click an open spot to place it on the half-metre grid. Drag markers to move them, or use **Rotate** and **Delete** on the selection. **Level** switches between the ground floor and the mezzanine decks. **Fresh Layout** restores the current Atrium design without touching your saved file, and **Reset to Saved** returns to the layout that was loaded when the workshop opened. **Save Layout** writes `user://annex_layout.cfg`; **Save As** writes a different file so the original layout is never overwritten. **Validate** rebuilds the map and reports fixture overlaps, structure collisions, blocked combat routes, and broken stair chains.
-
-**Walk Editor** enters a first-person walkthrough of the edited map. Click to capture the mouse, then use WASD, Shift to sprint, and Space to jump. Aim at a fixture or structure piece and press **Q** (or right-click) to select it, **E** (or left-click) to pick it up and drop it where you are looking, **R** to rotate a quarter turn, and **Delete** to remove it. **G** places the type chosen with **Tab**, and **+/-** changes the carry distance. **Ctrl+Z / Ctrl+Y** undo and redo, **Ctrl+S** saves, **Ctrl+Shift+S** opens Save As, **F5** resets to the saved layout, **H** toggles the control list, and **Esc** returns to the plan.
-
-Turn on **Edit Walls & Rails** in the plan to select walls, rails, and mezzanine half-walls; gallery decks and straight stair runs are editable in the walk editor as well. Drag to move a section, use **Rotate** for a quarter turn, or use **Delete** to remove it. Older saves still load with their original straight galleries and stairs, and their stairs are upgraded to editable pieces without changing the geometry. Use `-- --atrium` to start the game on The Atrium.
+The Atrium remains a built-in map. Matches load its layout from `remake/annex_layout.cfg`.
 
 ## Current Limits
 

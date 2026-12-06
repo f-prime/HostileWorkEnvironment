@@ -238,7 +238,7 @@ func _create_interface() -> void:
 	content.add_child(save_row)
 	_add_button(content, "Publish Map File", _publish_map)
 	var publish_note := _label(
-		"Published maps are saved locally. To make one playable online, copy its .cfg file "
+		"Published maps are available in Private Session. To make one playable online, copy its .cfg file "
 		+ "to the dedicated server's user://custom_maps/published/ folder and restart the server."
 	)
 	publish_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -932,8 +932,8 @@ func _publish_map() -> void:
 		_status.text = "Could not publish map file: %s" % error_string(error)
 		return
 	_status.text = (
-		"Published %s locally. Copy it to the dedicated server's user://custom_maps/published/ "
-		+ "folder and restart the server to make it playable."
+		"Published %s for Private Session. Copy it to the dedicated server's user://custom_maps/published/ "
+		+ "folder and restart the server to make it playable online."
 	) % path
 
 
@@ -1064,4 +1064,3 @@ func _redo_edit() -> void:
 		return
 	_undo.append(_capture_state())
 	_restore_state(_redo.pop_back())
-

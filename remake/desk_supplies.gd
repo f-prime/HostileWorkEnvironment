@@ -4,7 +4,7 @@ const Catalog = preload("res://remake/weapon_catalog.gd")
 const Personnel = preload("res://remake/personnel.gd")
 const NAMES := ["keyboard", "stapler", "blue pen", "red pen", "striped straw", "smoke grenade", "explosive grenade"]
 const OFFSETS := [Vector3.ZERO, Vector3(-0.48, 0, -0.10), Vector3(0.40, 0, 0.04), Vector3(0.55, 0, -0.11),
-	Vector3(0.58, 0, -0.44), Vector3(-0.48, 0, 0.16), Vector3(0.30, 0, -0.28)]
+	Vector3(0.58, 0, -0.44), Vector3(0.50, 0, -0.29), Vector3(0.30, 0, -0.28)]
 const STRAW := 4
 const STRAW_LENGTH := 0.25
 const STRAW_RADIUS := 0.008

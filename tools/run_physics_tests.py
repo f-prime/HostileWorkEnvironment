@@ -27,6 +27,7 @@ SUITES = {
     "killstreaks": ("killstreaks.gd", rb"KILLSTREAKS: PASS \(0 failures\)"),
     "killstreak_visuals": ("killstreak_visuals.gd", rb"KILLSTREAK VISUALS: PASS \(0 failures\)"),
     "combat_feedback": ("combat_feedback.gd", rb"COMBAT FEEDBACK: PASS \(\d+ checks, 0 failures\)"),
+    "private_session": ("private_session.gd", rb"PRIVATE SESSION: PASS \(0 failures\)"),
     "atrium_surfaces": ("atrium_surfaces.gd", rb"ATRIUM SURFACES: PASS \(0 failures\)"),
     "roof": ("roof_access.gd", rb"ROOF ACCESS: 0 failures"),
 }

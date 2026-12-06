@@ -51,7 +51,6 @@ func _run() -> void:
 	check(loaded_library.has(map_id), "published file is loaded under a stable custom map ID")
 	var loaded_map: Dictionary = loaded_library.get(map_id, {})
 	check(loaded_map.get("name", "") == map_data.name, "published map name survives file round-trip")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 	var map_names := {map_id: map_data.name}
 	var counts: Dictionary = Ballot.tally({1: map_id}, map_names)
@@ -85,13 +84,18 @@ func _run() -> void:
 	root.add_child(game)
 	current_scene = game
 	await process_frame
-	game._custom_maps[map_id] = map_data.duplicate(true)
-	game.ui.set_custom_maps({map_id: map_data.name})
-	game._switch_arena(map_id)
+	game.ui.private_session_requested.emit()
+	var options: OptionButton = game.menu._private_map
+	for index in options.item_count:
+		if options.get_item_metadata(index) == map_id:
+			options.select(index)
+			break
+	game.menu._private_apply.pressed.emit()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	for _frame in 3:
 		await physics_frame
-	check(game.map_id == map_id and game.arena.navigation_ready,
-		"game can switch to and navigate the published custom arena")
+	check(game.private_session and game.map_id == map_id and game.arena.navigation_ready,
+		"Private Session can load and navigate a locally published map")
 	game.queue_free()
 	await process_frame
 	print("CUSTOM MAP LIBRARY: %s (%d failures)" % [

@@ -5,6 +5,7 @@ extends CanvasLayer
 ## ammo is the remaining part count; next_part is a human-readable component title.
 
 signal join_requested
+signal private_session_requested
 signal map_editor_requested
 signal leave_requested
 signal settings_requested
@@ -504,6 +505,7 @@ func _build_lobby() -> void:
 	gap.custom_minimum_size.y = 20
 	column.add_child(gap)
 	_connect_buttons.append(_button(column, "Join game", func() -> void: join_requested.emit(), true))
+	_connect_buttons.append(_button(column, "Private Session", func() -> void: private_session_requested.emit()))
 	_connect_buttons.append(_button(column, "Settings", func() -> void: settings_requested.emit()))
 	_connect_buttons.append(_button(column, "Map Editor", func() -> void: map_editor_requested.emit()))
 	_connect_buttons.append(_button(column, "Appearance", _open_lobby_personnel))
@@ -1276,8 +1278,9 @@ func update_hud(state: Dictionary) -> void:
 	var charge := clampf(float(state.get("charge", 0.0)), 0.0, 1.0)
 	var seconds := maxi(0, ceili(float(state.get("time", 0.0))))
 	_clock.text = "%02d:%02d" % [seconds / 60, seconds % 60]
+	_clock.visible = not state.get("private_session", false)
 	_score.text = "%s PTS" % str(state.get("score", 0))
-	_phase.text = str(state.get("phase", "ON THE CLOCK")).to_upper()
+	_phase.text = "PRIVATE SESSION" if not _clock.visible else str(state.get("phase", "ON THE CLOCK")).to_upper()
 	if _phase.text == "SETUP":
 		_phase.text = "MORNING BRIEF"
 	_phase.visible = _phase.text not in ["RUNNING", "ON THE CLOCK"]

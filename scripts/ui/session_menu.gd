@@ -6,6 +6,8 @@ extends CanvasLayer
 signal leave_requested
 signal open_changed(open: bool)
 signal settings_changed
+signal private_options_requested
+signal private_options_applied(map_id: String, bots: int, restart: bool)
 
 const SETTINGS_PATH := "user://session_settings.cfg"
 const DEFAULT_SERVER_ADDRESS := "108.61.215.215"
@@ -80,6 +82,12 @@ var _binding_buttons: Dictionary = {}
 var _capture_action: String = ""
 var _capture_controller: bool = false
 var _binding_prompt: Label
+var _private_button: Button
+var _private_options: VBoxContainer
+var _private_map: OptionButton
+var _private_bots: OptionButton
+var _private_apply: Button
+var _private_restart: Button
 
 
 func _ready() -> void:
@@ -122,6 +130,30 @@ func open_menu(show_settings: bool = false) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		open_changed.emit(true)
 	_show_settings(show_settings)
+
+
+func set_private_session(active: bool) -> void:
+	_private_button.visible = active
+
+
+func open_private_options(maps: Dictionary, map_id: String, bots: int, max_bots: int) -> void:
+	open_menu()
+	_home.hide()
+	_private_map.clear()
+	for id: String in maps:
+		var index := _private_map.item_count
+		_private_map.add_item(maps[id])
+		_private_map.set_item_metadata(index, id)
+		if id == map_id:
+			_private_map.select(index)
+	_private_bots.clear()
+	for count in max_bots + 1:
+		_private_bots.add_item(str(count))
+	_private_bots.select(bots)
+	_private_apply.text = "APPLY" if match_active else "START SESSION"
+	_private_restart.visible = match_active
+	_private_options.show()
+	_private_map.grab_focus()
 
 
 var touch_pointer := false
@@ -414,6 +446,8 @@ func _build_ui() -> void:
 	content.add_child(_home)
 	_label(_home, "Game menu", 28)
 	_resume = _button(_home, "BACK TO LOBBY", close_menu)
+	_private_button = _button(_home, "PRIVATE SESSION", func() -> void: private_options_requested.emit())
+	_private_button.hide()
 	_button(_home, "SETTINGS", _show_settings.bind(true))
 	_leave = _button(_home, "LEAVE SESSION", _request_leave)
 	_leave.hide()
@@ -458,6 +492,24 @@ func _build_ui() -> void:
 		_refresh_bindings()
 		_button(_settings, "RESTORE DEFAULT CONTROLS", restore_default_bindings)
 	_back = _button(_settings, "BACK", _show_settings.bind(false))
+	_private_options = VBoxContainer.new()
+	_private_options.add_theme_constant_override("separation", 10)
+	content.add_child(_private_options)
+	_label(_private_options, "Private Session", 28)
+	_label(_private_options, "Map", 16)
+	_private_map = OptionButton.new()
+	_private_map.accessibility_name = "Map"
+	_private_map.custom_minimum_size.y = 44
+	_private_options.add_child(_private_map)
+	_label(_private_options, "Bots", 16)
+	_private_bots = OptionButton.new()
+	_private_bots.accessibility_name = "Bots"
+	_private_bots.custom_minimum_size.y = 44
+	_private_options.add_child(_private_bots)
+	_private_apply = _button(_private_options, "START SESSION", _apply_private_options.bind(false))
+	_private_restart = _button(_private_options, "RESTART CURRENT MAP", _apply_private_options.bind(true))
+	_button(_private_options, "BACK", _back_from_private_options)
+	_private_options.hide()
 	_status = _label(content, "Settings are stored on this device.", 14)
 	_lobby_button = Button.new()
 	_lobby_button.text = "SETTINGS"
@@ -526,12 +578,24 @@ func _button(parent: Node, text: String, callback: Callable) -> Button:
 
 func _show_settings(enabled: bool) -> void:
 	_cancel_binding()
+	_private_options.hide()
 	_home.visible = not enabled
 	_settings.visible = enabled
 	if enabled:
 		_first_setting.grab_focus()
 	else:
 		_resume.grab_focus()
+
+
+func _apply_private_options(restart: bool) -> void:
+	private_options_applied.emit(str(_private_map.get_selected_metadata()), _private_bots.selected, restart)
+
+
+func _back_from_private_options() -> void:
+	if match_active:
+		_show_settings(false)
+	else:
+		close_menu()
 
 
 func _request_leave() -> void:

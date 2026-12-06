@@ -71,6 +71,7 @@ const RIFLE_DAMAGE := 50.0
 ## Attack must be held this long before a throw starts charging. Shorter taps
 ## throw one normal piece immediately, so rapid clicks never build power.
 const THROW_HOLD_DELAY := 0.15
+const BOT_THROW_SPREAD := deg_to_rad(6.0)
 const BOT_NAMES := ["Pat from Payroll", "The Intern", "Reply All", "Lunch Thief", "Middle Management", "HR Representative", "Last-Minute Larry"]
 
 var arena: RumbleArena
@@ -126,6 +127,7 @@ var audio: GameAudio
 var effects: RumbleEffects
 var lobby_camera: Camera3D
 var lobby_caster: Node3D
+var private_session := false
 var phase := "lobby":
 	set(value):
 		if phase == value:
@@ -300,6 +302,9 @@ func _ready() -> void:
 			_send_action(action, {"index": index, "round": round_number, "desk_y": desk_view.yaw, "desk_p": desk_view.pitch}))
 		ui.name_input.text = menu.player_name
 		ui.join_requested.connect(join_game)
+		ui.private_session_requested.connect(_open_private_options)
+		menu.private_options_requested.connect(_open_private_options)
+		menu.private_options_applied.connect(_apply_private_options)
 		ui.map_editor_requested.connect(_open_map_editor)
 		ui.leave_requested.connect(leave_session)
 		ui.settings_requested.connect(menu.open_menu.bind(true))
@@ -446,6 +451,42 @@ func _nickname() -> String:
 	return ui.name_input.text.strip_edges().left(20) if ui and not ui.name_input.text.strip_edges().is_empty() else "New Employee"
 
 
+func _open_private_options() -> void:
+	if not private_session and (phase != "lobby" or connecting):
+		return
+	if not private_session:
+		_custom_maps = CustomMapLibrary.load_server_library()
+	menu.open_private_options(ArenaBallot.available_maps(_custom_map_names()), map_id,
+		brains.size() if private_session else 0, BOT_NAMES.size())
+
+
+func _apply_private_options(destination: String, bots: int, restart: bool) -> void:
+	if not multiplayer.multiplayer_peer is OfflineMultiplayerPeer or connecting or (not private_session and phase != "lobby"):
+		return
+	if restart:
+		destination = map_id
+	if not ArenaBallot.available_maps(_custom_map_names()).has(destination):
+		return
+	if not private_session:
+		menu.remember_player_name(ui.name_input.text)
+	if not private_session or destination != map_id or restart:
+		private_session = true
+		_switch_arena(destination)
+		_reset_round_world()
+		for id: int in actors.keys():
+			_remove_actor(id)
+		phase = "running"
+		remaining = 0.0
+		map_votes.clear()
+		next_map = ""
+		_spawn_round_tools()
+		_spawn_actor(1, _nickname(), false).set_personnel(local_personnel)
+	_set_bot_count(clampi(bots, 0, BOT_NAMES.size()))
+	menu.set_private_session(true)
+	_enter_match()
+	menu.close_menu()
+
+
 func _open_map_editor() -> void:
 	if phase != "lobby" or connecting:
 		return
@@ -508,6 +549,7 @@ func leave_session(message: String = "") -> void:
 	if peer:
 		peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	private_session = false
 	phase = "lobby"
 	map_votes.clear()
 	next_map = ""
@@ -548,6 +590,7 @@ func leave_session(message: String = "") -> void:
 	_clear_drops()
 	_clear_floor_manager()
 	_switch_arena("office")
+	_custom_maps.clear()
 	pickup_serial = arena.pickup_spawns.size()
 	arena.set_felled_mask(0)
 	for prop: RumblePickup in pickups.values():
@@ -563,7 +606,9 @@ func leave_session(message: String = "") -> void:
 		lobby_caster.show()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if menu:
+		menu.set_private_session(false)
 		menu.set_match_active(false)
+		ui.set_custom_maps({})
 		ui.show_lobby(message)
 
 
@@ -675,9 +720,15 @@ func _balance_roster() -> void:
 		if id > 0:
 			humans += 1
 	var needed := maxi(0, MIN_ENTITIES - humans) if humans > 0 else 0
-	for index in MIN_ENTITIES - 1:
+	_set_bot_count(needed)
+
+
+func _set_bot_count(needed: int) -> void:
+	for index in BOT_NAMES.size():
 		var id := -index - 1
 		if index >= needed and actors.has(id):
+			if private_session:
+				_recall_belongings(id)
 			_remove_actor(id)
 		elif index < needed and not actors.has(id):
 			_spawn_actor(id, BOT_NAMES[index], true)
@@ -735,7 +786,7 @@ func _spawn_actor(id: int, nickname: String, bot: bool) -> RumbleActor:
 		actor.reset_at(_safe_spawn(id))
 	if phase in ["running", "overtime"]:
 		actor.protected_until = _now() + 2.0
-	if multiplayer.is_server() and phase in ["running", "overtime"]:
+	if multiplayer.is_server() and not private_session and phase in ["running", "overtime"]:
 		_give_starter(actor)
 	if bot:
 		brains[id] = Bot.new()
@@ -959,11 +1010,7 @@ func _begin_round() -> void:
 		employee.set_meta("munchies_until", 0.0)
 	remaining = SETUP_SECONDS
 	_reset_round_world()
-	var location: Vector3 = arena.spawn_points.pick_random()
-	_new_pickup("chainsaw", Catalog.component_ids("chainsaw"), Transform3D(Basis.IDENTITY, arena.power_tool_site("chainsaw")))
-	var blower := _new_pickup("leaf_blower", Catalog.component_ids("leaf_blower"), Transform3D(Basis.IDENTITY, arena.power_tool_site("leaf_blower")))
-	blower.gusts_left = Pickup.BLOWER_CAPACITY
-	_new_pickup("rpg", Catalog.component_ids("rpg"), Transform3D(Basis.IDENTITY, location + Vector3.UP * 0.2))
+	_spawn_round_tools()
 	for actor: RumbleActor in actors.values():
 		killstreaks[actor.actor_id] = _new_killstreak()
 		actor.set_rifle_active(false)
@@ -981,6 +1028,14 @@ func _begin_round() -> void:
 		ui.show_match()
 		if not menu.is_open and DisplayServer.get_name() != "headless":
 			_capture_play_pointer()
+
+
+func _spawn_round_tools() -> void:
+	var location: Vector3 = arena.spawn_points.pick_random()
+	_new_pickup("chainsaw", Catalog.component_ids("chainsaw"), Transform3D(Basis.IDENTITY, arena.power_tool_site("chainsaw")))
+	var blower := _new_pickup("leaf_blower", Catalog.component_ids("leaf_blower"), Transform3D(Basis.IDENTITY, arena.power_tool_site("leaf_blower")))
+	blower.gusts_left = Pickup.BLOWER_CAPACITY
+	_new_pickup("rpg", Catalog.component_ids("rpg"), Transform3D(Basis.IDENTITY, location + Vector3.UP * 0.2))
 
 
 func _capture_play_pointer() -> void:
@@ -1410,7 +1465,8 @@ func _physics_process(delta: float) -> void:
 				_recall_belongings(id)
 				actor.reset_at(_safe_spawn(id))
 				actor.protected_until = _now() + 2.0
-				_give_starter(actor)
+				if not private_session:
+					_give_starter(actor)
 			var command: Dictionary = commands.get(id, {})
 			if phase == "results":
 				command = {"yaw": actor.aim_yaw, "pitch": actor.aim_pitch, "input_tick": command.get("input_tick", actor.last_input_tick)}
@@ -1483,7 +1539,7 @@ func _physics_process(delta: float) -> void:
 				minion.simulate(delta, self)
 			if minion.life <= 0.0 or minion.position.y < -8.0:
 				_destroy_minion(minion, 0)
-		if phase in ["running", "overtime"]:
+		if not private_session and phase in ["running", "overtime"]:
 			if not is_instance_valid(floor_manager):
 				_spawn_floor_manager()
 			floor_manager.simulate(delta, self)
@@ -2162,8 +2218,17 @@ func _throw_direction(actor: RumbleActor, prop: RumblePickup, center: Vector3, d
 	var eye := actor.interaction_eye()
 	var query := PhysicsRayQueryParameters3D.create(eye, eye + direction * 75.0, 1 | 2 | 4 | RoofAccess.HELICOPTER_LAYER | Shot.BOSS_LAYER, actor.collision_rids() + _pickup_rids(prop))
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	var offset: Vector3 = hit.get("position", eye + direction * 75.0) - center
-	return offset.normalized() if offset.dot(direction) > 0.0 else direction
+	var aim_at: Vector3 = hit.get("position", eye + direction * 75.0)
+	var offset := aim_at - center
+	var launch := offset.normalized() if offset.dot(direction) > 0.0 else direction
+	if actor.is_bot and not private_session:
+		# Sample a cone around the actual release direction; close throws stay tighter.
+		var spread := BOT_THROW_SPREAD * smoothstep(2.0, 10.0, aim_at.distance_to(eye))
+		var up := Vector3.RIGHT if absf(launch.y) > 0.99 else Vector3.UP
+		var basis := Basis.looking_at(launch, up)
+		var lateral := Vector2.from_angle(randf() * TAU) * tan(spread * sqrt(randf()))
+		launch = basis * Vector3(lateral.x, lateral.y, -1.0).normalized()
+	return launch
 
 
 ## Detach at the physical component unless the grip has clipped or lagged
@@ -3824,10 +3889,11 @@ func _process(delta: float) -> void:
 		_restore_blasted_desks(_now())
 		if phase in ["running", "overtime"] and not actors.is_empty():
 			active_round_play += delta
-		remaining -= delta
-		if phase == "running" and arena.focus and not arena.focus.rotation_complete:
-			remaining = maxf(remaining,0.01)
-		if remaining <= 0.0:
+		if not private_session:
+			remaining -= delta
+			if phase == "running" and arena.focus and not arena.focus.rotation_complete:
+				remaining = maxf(remaining, 0.01)
+		if not private_session and remaining <= 0.0:
 			match phase:
 				"setup":
 					next_map = ArenaBallot.decide(map_votes, map_id, _custom_map_names())
@@ -4088,7 +4154,7 @@ func _update_local_ui(delta: float) -> void:
 	ui.update_killstreaks(available_tiers, active_tiers, next_tier)
 	if OS.has_feature("web") and not touch and not menu.is_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		prompt = "CLICK TO LOOK AROUND"
-	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "key_spraying": is_key_spraying(actor),
+	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "key_spraying": is_key_spraying(actor), "private_session": private_session,
 		"pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,
 		"health": roof.health if piloting else actor.health, "health_max": RoofAccess.HELICOPTER_HEALTH if piloting else 100.0, "piloting": piloting,
 		"poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": actor.weapon_kind.replace("_", " ") if not actor.weapon_kind.is_empty() else "Bare hands", "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining, "burn_remaining": _burn_remaining(actor.actor_id)})
