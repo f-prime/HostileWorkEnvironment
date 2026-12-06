@@ -119,6 +119,17 @@ const ANNEX_STAIR_WIDTH := 2.6
 const ANNEX_PARAPET_HEIGHT := 0.84
 const ANNEX_STEEL := Color("36494e")
 const ANNEX_STONE := Color("dae3df")
+# Atrium finish stack. Every overlay keeps a visible gap above the slab and the
+# layer below it so a 20 x 18 m surface never z-fights at distance.
+const ATRIUM_STONE_Y := 0.012
+const ATRIUM_STONE_THICKNESS := 0.016
+const ATRIUM_INLAY_Y := 0.027
+const ATRIUM_INLAY_THICKNESS := 0.010
+const ATRIUM_CARPET_Y := 0.011
+const ATRIUM_CARPET_THICKNESS := 0.014
+const ATRIUM_DOOR_Y := 0.028
+const ATRIUM_DOOR_THICKNESS := 0.012
+const CONTACT_SHADOW_Y := 0.041
 const ANNEX_WEST_ROOMS := ["Executive Suite", "Operations", "Production", "Conference"]
 const ANNEX_EAST_ROOMS := ["Director's Office", "Client Services", "Accounts", "Boardroom"]
 const ANNEX_NORTH_ROOMS := ["Records", "Project Room", "Copy Center"]
@@ -522,7 +533,7 @@ static func annex_legacy_architecture() -> Array[Dictionary]:
 
 func _build_annex() -> void:
 	_box(Vector3(0, -0.12, 0), Vector3(ANNEX_HALF_SIZE.x * 2, 0.24, ANNEX_HALF_SIZE.y * 2), FLOOR, true)
-	_box(Vector3(0, 0.008, 0), Vector3(ANNEX_ATRIUM.x, 0.012, ANNEX_ATRIUM.y), ANNEX_STONE)
+	_box(Vector3(0, ATRIUM_STONE_Y, 0), Vector3(ANNEX_ATRIUM.x, ATRIUM_STONE_THICKNESS, ANNEX_ATRIUM.y), ANNEX_STONE)
 	_build_annex_skylight()
 	var structure: Array = annex_architecture() if annex_structure == null else annex_structure
 	var stairs := annex_stairs(structure)
@@ -530,7 +541,8 @@ func _build_annex() -> void:
 	for piece: Dictionary in structure:
 		match piece.kind:
 			"door":
-				_box(piece.position + Vector3.UP * 0.01, piece.size, ANNEX_STEEL)
+				_box(piece.position + Vector3.UP * ATRIUM_DOOR_Y,
+					Vector3(piece.size.x, ATRIUM_DOOR_THICKNESS, piece.size.z), ANNEX_STEEL)
 			"rail":
 				_box(piece.position, piece.size, ANNEX_STEEL, true)
 			"wall", "parapet":
@@ -545,11 +557,11 @@ func _build_annex() -> void:
 			_:
 				_box(piece.position, piece.size, FLOOR, true)
 	for side: float in [-1.0, 1.0]:
-		_box(Vector3(side * 9.9, 0.018, 0), Vector3(0.055, 0.009, 18.0), ANNEX_STEEL)
-		_box(Vector3(0, 0.018, side * 8.9), Vector3(19.8, 0.009, 0.055), ANNEX_STEEL)
+		_box(Vector3(side * 9.9, ATRIUM_INLAY_Y, 0), Vector3(0.055, ATRIUM_INLAY_THICKNESS, 18.0), ANNEX_STEEL)
+		_box(Vector3(0, ATRIUM_INLAY_Y, side * 8.9), Vector3(19.8, ATRIUM_INLAY_THICKNESS, 0.055), ANNEX_STEEL)
 		var end_wall := 16.88 if legacy else 12.89
 		_label("THE ATRIUM", Vector3(-side * 4, 5.3, side * end_wall), 83, ANNEX_STEEL, PI if side > 0 else 0.0)
-		_box(Vector3(side * 18.01, 0.012, 0), Vector3(7.8, 0.012, 33.8), BAY_CARPET)
+		_box(Vector3(side * 18.01, ATRIUM_CARPET_Y, 0), Vector3(7.8, ATRIUM_CARPET_THICKNESS, 33.8), BAY_CARPET)
 		var side_rooms := ANNEX_WEST_ROOMS if side < 0 else ANNEX_EAST_ROOMS
 		var side_doors := ANNEX_WEST_DOORS if side < 0 else ANNEX_EAST_DOORS
 		if legacy:
@@ -560,7 +572,7 @@ func _build_annex() -> void:
 		if not legacy:
 			var end_rooms := ANNEX_NORTH_ROOMS if side < 0 else ANNEX_SOUTH_ROOMS
 			var end_doors := ANNEX_NORTH_DOORS if side < 0 else ANNEX_SOUTH_DOORS
-			_box(Vector3(0, 0.012, side * 15), Vector3(27.8, 0.012, 3.8), BAY_CARPET)
+			_box(Vector3(0, ATRIUM_CARPET_Y, side * 15), Vector3(27.8, ATRIUM_CARPET_THICKNESS, 3.8), BAY_CARPET)
 			for i in end_doors.size():
 				_label(end_rooms[i].to_upper(), Vector3(end_doors[i], 2.90, side * 12.89),
 					30, ANNEX_STEEL, PI if side > 0 else 0.0)
@@ -699,7 +711,7 @@ func _box(at: Vector3, size: Vector3, color: Color, solid: bool = false, tilt: f
 		_map_boxes.append({"position": at, "size": map_size})
 		var bottom: float = at.y - size.y * 0.5
 		if tilt == 0.0 and size.y >= 0.5 and size.y < 2.4 and (absf(bottom) < 0.01 or absf(bottom - SECOND_FLOOR_Y) < 0.01):
-			_contact_shadows.append(Transform3D(Basis.IDENTITY.scaled(Vector3(size.x + 0.6, 1, size.z + 0.6)), Vector3(at.x, bottom + 0.041, at.z)))
+			_contact_shadows.append(Transform3D(Basis.IDENTITY.scaled(Vector3(size.x + 0.6, 1, size.z + 0.6)), Vector3(at.x, bottom + CONTACT_SHADOW_Y, at.z)))
 		var body: StaticBody3D = StaticBody3D.new()
 		if color in [FLOOR, CEILING, BAY_CARPET]:
 			body.set_meta("impact_surface", "slab")
@@ -830,8 +842,8 @@ void fragment() {
 		_panel_batches[color] = multimesh
 	_batches.clear()
 	# A single transparent batch supplies soft grounding without shadow maps.
-	# All planes sit above the highest carpet (0.029), never write depth, and
-	# feather to zero rather than exposing hard overlapping polygon edges.
+	# All planes sit above the highest floor inlay or threshold (0.034), never
+	# write depth, and feather to zero rather than exposing hard overlapping edges.
 	var shadow_shader: Shader = Shader.new()
 	shadow_shader.code = """
 shader_type spatial;

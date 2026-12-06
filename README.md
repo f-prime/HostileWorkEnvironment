@@ -91,7 +91,7 @@ On the host, use `readlink /opt/hwe/current` to see the deployed revision, `jour
 - Grab office furnishings and landscaping from 438 authored assemblies. Your hands and carried items stop you from walking into walls or furniture and stay visible on contact. You can run over spent debris and still pick it up. Dropping releases the same object under gravity when there is room.
 - Shove nearby rivals at close range.
 - The unkillable Floor Manager patrols during rounds and sweeps up settled dropped furniture and disarmed debris, leaving objectives and reserved power tools available.
-- The circular top-right minimap shows the current floor's authored walls, partitions, and large furnishings, plus your facing and any security-camera pings.
+- The circular top-right minimap appears only while Security Camera Access is active and shows the current floor's authored walls, partitions, and large furnishings, plus your facing and fresh security-camera pings.
 - Consecutive KOs bank server-authoritative rewards at 3, 6, 9, and 12 kills: Paperwork Airstrike, Security Camera Access, Human Resource Firing, and the M16 Active Shooter. A KO resets the victim's streak.
 - Banked rewards fill icons in the bottom-right ability bar. `F` activates the highest banked reward first, so a later 6-kill reward must be used before an earlier 3-kill reward; left mouse still detonates a plane in flight.
 - With empty hands, aim at a nearby employee and hold **Interact** to grapple. Tap **Attack** to punch and release **Interact** to let go. If grabbed, hold **Break free** for one second to escape.
@@ -145,7 +145,7 @@ python3 tools/run_remake_dedicated.py --clients 8
 
 Rendered input integration can also be checked with `python3 tools/run_remake_input.py` on an active Linux display. The wrapper isolates settings so the test cannot overwrite your controls.
 
-The primary runner runs ten suites: catalog, actor, furniture, projectiles, integration, navigation, replication, minimap geometry, killstreaks, and roof access. It isolates settings, bounds process lifetimes, and requires a zero exit, the expected pass marker, and no Godot errors. The dedicated runner checks protocol rejection, physical-state replication/lifecycle, killstreak snapshot state, and rosters with up to eight real client processes.
+The primary runner runs the catalog, actor, furniture, projectile, keyboard, integration, navigation, replication, minimap geometry, floor manager, killstreak, visual-feedback, Atrium-surface, and roof suites. It isolates settings, bounds process lifetimes, and requires a zero exit, the expected pass marker, and no Godot errors. The dedicated runner checks protocol rejection, physical-state replication/lifecycle, killstreak snapshot state, and rosters with up to eight real client processes.
 
 `tools/run_remake_tests.py` and older component/gameplay/drop/endurance checks are retained historical tests of retired kinematic contracts, not the primary acceptance suite or a promised passing command. Isolated joint-stress checks and sampled timing/RSS describe only those scenarios, not eight-human balance, WAN reliability, or commercial performance.
 

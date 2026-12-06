@@ -81,6 +81,7 @@ func check_stack(player, victim) -> void:
 	var state: Dictionary = game.killstreaks[1]
 	check(int(state.rifle_ammo) == 60, "F activates the twelve-kill M16 first")
 	check(player._rifle_art.is_visible_in_tree(), "active rifle is visible")
+	check(notices_text().contains("M16 READY"), "rifle activation announces the reward")
 	check(state.available == [3, 6, 9], "banked lower rewards remain available")
 
 	game.attack_ready.erase(1)

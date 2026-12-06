@@ -39,6 +39,12 @@ func _run() -> void:
 	check(player._burn_visual != null and player._burn_visual.is_visible_in_tree(), "burning attaches visible flames")
 	player.set_burning(false)
 	check(not player._burn_visual.visible, "flames clear when the burn ends")
+	check(game.effects.has_method("tracer") and game.effects.has_method("muzzle_flash"), "effects expose M16 tracers and muzzle flashes")
+	var muzzle: Vector3 = player.muzzle_point()
+	check(muzzle.is_finite(), "muzzle point resolves for tracers")
+	var shot_before: int = game.effects.get_child_count()
+	game.combat_event("rifle_fire", 1, -1, Vector3(0, 1.4, -6), "m16")
+	check(game.effects.get_child_count() > shot_before, "M16 fire draws a tracer and muzzle flash")
 	game.burn_effects[player.actor_id] = [{"attacker": -1, "remaining": 4.0, "tick": 1.0, "ticks": 0}]
 	check(is_equal_approx(game._burn_remaining(player.actor_id), 4.0), "burn timer is available for the HUD")
 	var rows: Array = game._snapshot().actors

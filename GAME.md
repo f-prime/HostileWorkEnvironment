@@ -55,12 +55,12 @@ Kills are counted per actor, are awarded only through authoritative damage, and 
 
 | Kills | Reward | Details |
 | --- | --- | --- |
-| 3 | Paperwork Airstrike | `F` launches a controllable paper airplane carrying one grenade. It detonates on impact, after 20 seconds, or when triggered early with `F` or left mouse. A direct hit deals 100 damage; splash falls linearly from 100 at the blast center to zero at 5 m, requires line of sight, and excludes its owner. No announcement. |
+| 3 | Paperwork Airstrike | `F` launches a controllable paper airplane carrying one grenade. It detonates on impact, after 20 seconds, or when triggered early with `F` or left mouse. A direct hit deals 100 damage; splash falls linearly from 100 at the blast center to zero at 5 m, requires line of sight, and excludes its owner. The enlarged plane trails paper and carries a beacon so every client sees it; detonation is a fireball, smoke plume, debris, and shockwave. No announcement. |
 | 6 | Security Camera Access | `F` starts 36 seconds of static enemy pings every 4 seconds. Announces **The walls have ears** when earned. |
-| 9 | Human Resource Firing | `F` grants three marks, then each `F` while aiming marks one living enemy. Each marked employee loses 50 of 100 base health as ten 5-damage ticks over 10 seconds, credited to the attacker, with zero impulse. Announces **You're fired!** when earned. |
-| 12 | Active Shooter | `F` grants a semi-automatic M16 with 60 rounds, and each later `F` fires one. Each hit deals 50 damage, so two shots KO a 100-health employee; misses still spend ammo. Announces **There's an active shooter in the buildling.** when earned. |
+| 9 | Human Resource Firing | `F` grants three marks, then each `F` while aiming marks one living enemy. Each marked employee loses 50 of 100 base health as ten 5-damage ticks over 10 seconds, credited to the attacker, with zero impulse, and visibly burns with attached flames and a light for the duration. Announces **You're fired!** when earned. |
+| 12 | Active Shooter | `F` grants a semi-automatic M16 with 60 rounds, and each later `F` fires one. Each hit deals 50 damage, so two shots KO a 100-health employee; misses still spend ammo. Announces **There's an active shooter in the buildling.** when earned and **ACTIVE SHOOTER / M16 READY** on activation. Every round draws a tracer from the muzzle with a muzzle flash, light pop, and recoil kick, so fire is visible to everyone. |
 
-The `F` / right-shoulder binding is contextual. It first drives an active plane, M16, or HR marking; otherwise it activates the highest banked reward. Rewards are consumed last-earned first, so banking the 3-kill airstrike and then the 6-kill cameras requires spending the cameras before the airstrike becomes activatable. With nothing banked or active, `F` shoves. The HUD prompt shows the current action; the ability bar lights earned icons, marks the next reward, and shows active rewards separately. The circular top-right minimap is world-aligned with north at the top, fits the full arena inside its circle, draws floor-specific authored obstacles and large furnishings, places the player arrow at their actual position, and uses the same floor threshold as room names for pings.
+The `F` / right-shoulder binding is contextual. It first drives an active plane, M16, or HR marking; otherwise it activates the highest banked reward. Rewards are consumed last-earned first, so banking the 3-kill airstrike and then the 6-kill cameras requires spending the cameras before the airstrike becomes activatable. With nothing banked or active, `F` shoves. The HUD prompt shows the current action; the ability bar lights earned icons, marks the next reward, and shows active rewards separately. The circular top-right minimap is world-aligned with north at the top, fits the full arena inside its circle, draws floor-specific authored obstacles and large furnishings, places the player arrow at their actual position, and uses the same floor threshold as room names for pings. It is hidden unless Security Camera Access is active; each four-second ping redraws enemies with an expanding ring, a fresh radar sweep, and a rim flash.
 
 ## Weapons
 
@@ -209,11 +209,13 @@ scripts/ui/session_menu.gd      Shared local menu, settings, rebinding
 scripts/audio/game_audio.gd     Shared audio playback
 tests/remake_*.gd               Gameplay, network, drops, endurance, capture checks
 tests/component_*.gd            Catalog, projectile, arena, integration, capture checks
-tests/minimap_geometry.gd       Circular minimap layout and ping checks
+tests/minimap_geometry.gd       Circular minimap layout, visibility, and ping checks
 tests/killstreaks.gd            Server-authoritative streak award checks
+tests/killstreak_visuals.gd     Paper-plane, HR-burn, and M16 visual checks
+tests/atrium_surfaces.gd        Atrium finish-layer separation checks
 tests/bot_components.gd         Component-aware bot combat checks
 tests/room_capture.gd           Furnished-room rendered captures
-tools/run_physics_tests.py      Primary ten-suite physical-contract runner
+tools/run_physics_tests.py      Primary physical-contract suite runner
 tools/run_remake_tests.py       Historical retired-kinematic-contract runner
 tools/run_remake_dedicated.py   Dedicated multi-client runner
 Main.tscn, main.gd, player.gd   Retained legacy entry/controller/player
@@ -226,6 +228,6 @@ The remake is a new entry/controller stack, not a removal of the previous game. 
 
 There are no accounts, matchmaking, relay/NAT traversal, replay, persistent progression, fully destructible shell/cover, or bot-difficulty UI. Legacy policies, disasters, and reusable corpse ammunition are not current features. Live office furniture and active ragdolls are implemented, not proof of finished feel or release readiness.
 
-Use [README.md](README.md) for commands. `tools/run_physics_tests.py` covers catalog, actor, furniture, rigid projectiles, integration, navigation, replication, minimap geometry, killstreaks, and roof access in ten isolated suites. The dedicated runner supports `--clients 8` with the new physical state. Older kinematic suites remain historical, not primary acceptance checks. Isolated joint-stress samples and finite local ENet scenarios are not commercial benchmarks or eight-human/WAN validation; no pass result is asserted here.
+Use [README.md](README.md) for commands. `tools/run_physics_tests.py` covers catalog, actor, furniture, rigid projectiles, keyboard, integration, navigation, replication, minimap geometry, floor management, killstreaks, streak visuals, Atrium surfaces, and roof access in isolated suites. The dedicated runner supports `--clients 8` with the new physical state. Older kinematic suites remain historical, not primary acceptance checks. Isolated joint-stress samples and finite local ENet scenarios are not commercial benchmarks or eight-human/WAN validation; no pass result is asserted here.
 
 Known risks include active-ragdoll balance and stair/contact tuning, heavy holds and joint stress, fast rotating or thin-body CCD/contact reporting, query edge cases, and bandwidth/loss behavior under high latency and packet loss. Manual checks remain necessary for server-delayed movement feel, controller mappings, audio, accessibility, visual readability, and complete human matches.

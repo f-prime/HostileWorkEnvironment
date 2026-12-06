@@ -235,6 +235,16 @@ func play_launch(at: Vector3, material: String, charge: float, gore := false, pi
 	_play_world(cue, at, lerpf(-8.0, -1.0, charge), pitch_scale * randf_range(0.94, 1.07))
 
 
+func play_gunshot(at: Vector3, local: bool) -> void:
+	# No dedicated firearm sample: a short, low-pitched metal crack reads as a shot.
+	var pitch := randf_range(0.58, 0.68)
+	if local:
+		_play_local(_local_players, "impact_metal_heavy", -4.0, pitch)
+	else:
+		_play_world("impact_metal_heavy", at, -5.0, pitch)
+	_play_world("fitting", at, -13.0, randf_range(1.35, 1.55))
+
+
 func _reserve_impact_voice() -> bool:
 	var now := Time.get_ticks_msec()
 	while not _recent_impact_times.is_empty() and now - _recent_impact_times[0] > 200:

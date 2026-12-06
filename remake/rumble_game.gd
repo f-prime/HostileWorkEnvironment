@@ -3564,6 +3564,7 @@ func _activate_killstreak(id: int, actor: RumbleActor) -> bool:
 		KILLSTREAK_RIFLE:
 			state["rifle_ammo"] = RIFLE_ROUNDS
 			actor.set_rifle_active(true)
+			_broadcast("announce", ["ACTIVE SHOOTER / M16 READY", "kill"])
 	killstreaks[id] = state
 	return true
 
@@ -3782,8 +3783,14 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 			if who == multiplayer.get_unique_id():
 				ui.notify("PERFORMANCE REVIEW INITIATED", "info")
 		"rifle_fire":
-			effects.burst(at, Color("fff1c2"), 0.5)
-			audio.play_launch(at, "metal", 0.5)
+			var muzzle: Vector3 = actor.muzzle_point() if actor else at
+			var heading := (at - muzzle).normalized() if at.distance_to(muzzle) > 0.05 else Vector3.FORWARD
+			effects.muzzle_flash(muzzle, heading)
+			effects.tracer(muzzle, at)
+			audio.play_gunshot(at, actor != null and actor.is_local)
+			if actor and actor.is_local:
+				actor.kick_launcher_view()
+				actor.impact_feedback(0.35)
 		"charge":
 			if not actor or not actor.is_local:
 				audio.play_part(at, Catalog.component(weapon, component_id), false, false)

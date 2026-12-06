@@ -496,6 +496,15 @@ func shot_direction() -> Vector3:
 	return (aim * Vector3(offset.x, offset.y, -1.0)).normalized()
 
 
+## Visual muzzle position for tracers and flashes, near the carried rifle.
+func muzzle_point() -> Vector3:
+	var direction := get_aim_direction()
+	var right := direction.cross(Vector3.UP).normalized()
+	if right.length_squared() < 0.01:
+		right = Vector3.RIGHT
+	return interaction_eye() + right * 0.2 + Vector3.DOWN * 0.12 + direction * 0.55
+
+
 func punch_arm_pose() -> Transform3D:
 	var direction := get_aim_direction()
 	var shoulder := _rig.bodies[5].to_global(Vector3.UP * 0.12)

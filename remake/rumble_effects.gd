@@ -293,3 +293,100 @@ func fire_burst(at: Vector3, strength: float = 1.0) -> void:
 	tween.tween_property(flame, "albedo_color", Color("ffc76800"), 0.24)
 	tween.chain().tween_callback(lick.queue_free)
 
+
+func tracer(from: Vector3, to: Vector3) -> void:
+	if not is_inside_tree():
+		return
+	var travel := to - from
+	var length := travel.length()
+	if length < 0.05:
+		return
+	var menu := get_tree().get_first_node_in_group("session_menu")
+	if menu and menu.get("reduced_flashes"):
+		burst(to, Color("fff1c2"), 0.4)
+		return
+	var streak := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.032, 0.032, length)
+	streak.mesh = box
+	streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.albedo_color = Color("ffe9a8e6")
+	glow.emission_enabled = true
+	glow.emission = Color("ffcf5c")
+	glow.emission_energy_multiplier = 3.0
+	streak.material_override = glow
+	add_child(streak)
+	streak.global_transform = Transform3D(Basis.looking_at(travel.normalized(), Vector3.UP), from + travel * 0.5)
+	var tween := streak.create_tween().set_parallel(true)
+	tween.tween_property(glow, "albedo_color", Color("ffe9a800"), 0.08)
+	tween.tween_property(streak, "scale", Vector3(0.35, 0.35, 1.0), 0.08)
+	tween.chain().tween_callback(streak.queue_free)
+
+
+func muzzle_flash(at: Vector3, direction: Vector3) -> void:
+	if not is_inside_tree():
+		return
+	var menu := get_tree().get_first_node_in_group("session_menu")
+	if menu and menu.get("reduced_flashes"):
+		burst(at, Color("fff1c2"), 0.35)
+		return
+	var flash := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.09
+	ball.height = 0.18
+	ball.radial_segments = 8
+	ball.rings = 4
+	flash.mesh = ball
+	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var white := StandardMaterial3D.new()
+	white.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	white.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	white.albedo_color = Color("fff6d8f2")
+	white.emission_enabled = true
+	white.emission = Color("ffd27a")
+	white.emission_energy_multiplier = 3.4
+	flash.material_override = white
+	add_child(flash)
+	flash.global_position = at + direction.normalized() * 0.12
+	var pop := flash.create_tween().set_parallel(true)
+	pop.tween_property(flash, "scale", Vector3.ONE * 2.6, 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	pop.tween_property(white, "albedo_color", Color("fff6d800"), 0.1)
+	pop.chain().tween_callback(flash.queue_free)
+	var light := OmniLight3D.new()
+	light.light_color = Color("ffcf8a")
+	light.light_energy = 2.4
+	light.omni_range = 4.5
+	light.shadow_enabled = false
+	add_child(light)
+	light.global_position = at + direction.normalized() * 0.3
+	var fade := light.create_tween()
+	fade.tween_property(light, "light_energy", 0.0, 0.09)
+	fade.tween_callback(light.queue_free)
+	var wisp := CPUParticles3D.new()
+	wisp.one_shot = true
+	wisp.amount = 5
+	wisp.lifetime = 0.25
+	wisp.explosiveness = 0.9
+	wisp.direction = direction.normalized()
+	wisp.spread = 18
+	wisp.initial_velocity_min = 1.2
+	wisp.initial_velocity_max = 2.6
+	wisp.gravity = Vector3.DOWN * 2.0
+	var puff := SphereMesh.new()
+	puff.radius = 0.035
+	puff.height = 0.07
+	puff.radial_segments = 5
+	puff.rings = 2
+	var smoke := StandardMaterial3D.new()
+	smoke.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smoke.albedo_color = Color("d8d2c4a0")
+	puff.material = smoke
+	wisp.mesh = puff
+	add_child(wisp)
+	wisp.global_position = at + direction.normalized() * 0.2
+	wisp.finished.connect(wisp.queue_free)
+	wisp.restart()
+
