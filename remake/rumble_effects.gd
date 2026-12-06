@@ -170,3 +170,126 @@ func memo_blast(at: Vector3) -> void:
 	tween.tween_property(cloud, "scale", Vector3(5.5, 4, 5.5), 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_property(paint, "albedo_color", Color("9a7a6500"), 0.18)
 	tween.chain().tween_callback(cloud.queue_free)
+
+
+func plane_trail(at: Vector3) -> void:
+	if not is_inside_tree():
+		return
+	var puff := MeshInstance3D.new()
+	var square := QuadMesh.new()
+	square.size = Vector2(0.16, 0.11)
+	puff.mesh = square
+	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var paper := StandardMaterial3D.new()
+	paper.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paper.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paper.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	paper.albedo_color = Color("f5eedbcc")
+	puff.material_override = paper
+	add_child(puff)
+	puff.global_position = at
+	puff.rotation = Vector3(randf_range(-0.6, 0.6), randf_range(-PI, PI), randf_range(-0.6, 0.6))
+	var tween := puff.create_tween().set_parallel(true)
+	tween.tween_property(puff, "global_position", at + Vector3(0, 0.18, 0), 0.42)
+	tween.tween_property(paper, "albedo_color", Color("f5eedb00"), 0.42)
+	tween.chain().tween_callback(puff.queue_free)
+
+
+func plane_blast(at: Vector3) -> void:
+	if not is_inside_tree():
+		return
+	var menu := get_tree().get_first_node_in_group("session_menu")
+	var reduced_motion := menu != null and bool(menu.get("reduced_motion"))
+	var reduced_flashes := menu != null and bool(menu.get("reduced_flashes"))
+	burst(at, Color("ffd7a1"), 2.4)
+	burst(at, Color("efe4c8"), 1.7)
+	# Expanding fireball plus a hard white flash so the blast reads at distance.
+	var fire := MeshInstance3D.new()
+	fire.mesh = SphereMesh.new()
+	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var flame := StandardMaterial3D.new()
+	flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame.albedo_color = Color("ffb14a") if reduced_flashes else Color("fff0b0")
+	flame.emission_enabled = true
+	flame.emission = Color("ff8a3c")
+	flame.emission_energy_multiplier = 2.6
+	fire.material_override = flame
+	add_child(fire)
+	fire.global_position = at
+	var flicker := fire.create_tween().set_parallel(true)
+	flicker.tween_property(fire, "scale", Vector3(6.5, 5.2, 6.5) * (0.35 if reduced_motion else 1.0), 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	flicker.tween_property(flame, "albedo_color", Color("ff6a2a00"), 0.34)
+	flicker.chain().tween_callback(fire.queue_free)
+	if not reduced_flashes:
+		var smoke := Node3D.new()
+		add_child(smoke)
+		smoke.global_position = at
+		for i in range(5):
+			var billow := MeshInstance3D.new()
+			billow.mesh = SphereMesh.new()
+			billow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var soot := StandardMaterial3D.new()
+			soot.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			soot.albedo_color = Color("4a423dcc")
+			soot.roughness = 1.0
+			billow.material_override = soot
+			smoke.add_child(billow)
+			billow.position = Vector3(randf_range(-0.6, 0.6), randf_range(0.2, 0.9), randf_range(-0.6, 0.6))
+			var drift := billow.position + Vector3(randf_range(-1.2, 1.2), 1.6, randf_range(-1.2, 1.2))
+			var swell := billow.create_tween().set_parallel(true)
+			swell.tween_property(billow, "position", drift, 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			swell.tween_property(billow, "scale", Vector3.ONE * randf_range(2.2, 3.6), 1.1)
+			swell.tween_property(soot, "albedo_color", Color("4a423d00"), 1.1)
+		var cleanup := smoke.create_tween()
+		cleanup.tween_interval(1.15)
+		cleanup.tween_callback(smoke.queue_free)
+	# Flat shockwave ring skimming the floor.
+	var wave := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.55
+	torus.outer_radius = 0.72
+	torus.rings = 24
+	torus.ring_segments = 6
+	wave.mesh = torus
+	wave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var dust := StandardMaterial3D.new()
+	dust.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dust.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dust.albedo_color = Color("ffe0b090")
+	wave.material_override = dust
+	add_child(wave)
+	wave.global_position = at + Vector3.DOWN * 0.85
+	var ring := wave.create_tween().set_parallel(true)
+	ring.tween_property(wave, "scale", Vector3(9.0, 1.0, 9.0), 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	ring.tween_property(dust, "albedo_color", Color("ffe0b000"), 0.4)
+	ring.chain().tween_callback(wave.queue_free)
+
+
+func fire_burst(at: Vector3, strength: float = 1.0) -> void:
+	if not is_inside_tree():
+		return
+	burst(at, Color("ff9a45"), strength)
+	if DisplayServer.get_name() == "headless":
+		return
+	var menu := get_tree().get_first_node_in_group("session_menu")
+	if menu and menu.get("reduced_flashes"):
+		return
+	var lick := MeshInstance3D.new()
+	lick.mesh = SphereMesh.new()
+	lick.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var flame := StandardMaterial3D.new()
+	flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame.albedo_color = Color("ffc768e6")
+	flame.emission_enabled = true
+	flame.emission = Color("ff8a3c")
+	flame.emission_energy_multiplier = 1.8
+	lick.material_override = flame
+	add_child(lick)
+	lick.global_position = at
+	var tween := lick.create_tween().set_parallel(true)
+	tween.tween_property(lick, "scale", Vector3(1.4, 2.2, 1.4) * strength, 0.22)
+	tween.tween_property(flame, "albedo_color", Color("ffc76800"), 0.24)
+	tween.chain().tween_callback(lick.queue_free)
+

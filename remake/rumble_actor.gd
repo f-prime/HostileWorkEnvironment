@@ -5,6 +5,7 @@ extends Node3D
 const WeaponCatalog = preload("res://remake/weapon_catalog.gd")
 const Personnel = preload("res://remake/personnel.gd")
 const ActiveRagdoll = preload("res://remake/active_ragdoll.gd")
+const BurnVisualScript = preload("res://remake/burn_visual.gd")
 const WALK_SPEED := 4.8
 var swimming := false
 var play_surface := ""
@@ -130,6 +131,7 @@ var _world_carry: Node3D
 var _view_carry: Node3D
 var _rifle_art: Node3D
 var _rifle_active := false
+var _burn_visual: Node3D
 var _nameplate: Label3D
 var _seat_art: Node3D
 var _protection_ring: MeshInstance3D
@@ -648,6 +650,18 @@ func set_rifle_active(active: bool) -> void:
 			_world_carry.get_parent().add_child(_rifle_art)
 			_rifle_art.transform = _world_carry.transform
 	_update_visibility()
+
+
+func set_burning(active: bool) -> void:
+	if active:
+		if _burn_visual == null:
+			_burn_visual = BurnVisualScript.new()
+			_burn_visual.name = "BurnVisual"
+			_burn_visual.position = Vector3(0, 0.62, 0)
+			add_child(_burn_visual)
+		_burn_visual.visible = true
+	elif _burn_visual != null:
+		_burn_visual.visible = false
 
 
 func set_weapon(kind: String, remaining: Variant = null) -> void:

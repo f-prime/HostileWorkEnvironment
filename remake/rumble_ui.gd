@@ -1288,6 +1288,9 @@ func update_hud(state: Dictionary) -> void:
 		status.append("HR TARGETS %d" % int(streak.hr_targets))
 	var radar := float(state.get("radar_remaining", 0.0))
 	_minimap.visible = radar > 0.0
+	var burn := float(state.get("burn_remaining", 0.0))
+	if burn > 0.0:
+		status.append("ON FIRE %02d" % ceili(burn))
 	if radar > 0.0:
 		status.append("CAMERAS %02d" % ceili(radar))
 	if int(streak.get("kills", 0)) > 0:

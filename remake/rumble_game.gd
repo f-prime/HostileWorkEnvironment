@@ -240,6 +240,7 @@ func _ready() -> void:
 	add_child(roof)
 	roof.visible = map_id == "office"
 	effects = Effects.new()
+	effects.add_to_group("rumble_effects")
 	add_child(effects)
 	audio = preload("res://scripts/audio/game_audio.gd").new()
 	add_child(audio)
@@ -927,6 +928,8 @@ func _reset_round_world() -> void:
 	for data: Dictionary in [charge_starts, attack_ready, pickup_returns]:
 		data.clear()
 	burn_effects.clear()
+	for actor: RumbleActor in actors.values():
+		actor.set_burning(false)
 	_clear_drops()
 	for prop: RumblePickup in pickups.values():
 		_restore_supply(prop, true)
@@ -1659,6 +1662,7 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			var burns: Array = burn_effects.get(hr_target_actor.actor_id, [])
 			burns.append({"attacker": id, "remaining": HR_BURN_SECONDS, "tick": 1.0, "ticks": 0})
 			burn_effects[hr_target_actor.actor_id] = burns
+			hr_target_actor.set_burning(true)
 			attack_ready[id] = now + 0.25
 			actor.protected_until = 0.0
 			_broadcast("combat_event", ["hr_burn", id, hr_target_actor.actor_id, hr_target_actor.position + Vector3.UP, "hr_fire"])
@@ -3453,6 +3457,7 @@ func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3
 		victim_streak["kills"] = 0
 		killstreaks[target.actor_id] = victim_streak
 		burn_effects.erase(target.actor_id)
+		target.set_burning(false)
 		target.poison_doses.clear()
 		target.poisoned = false
 		target.set_meta("munchies_until", 0.0)
@@ -3669,11 +3674,20 @@ func _remove_plane(id: int) -> void:
 		actor.camera.make_current()
 
 
+func _burn_remaining(target_id: int) -> float:
+	var longest := 0.0
+	for burn: Dictionary in burn_effects.get(target_id, []):
+		longest = maxf(longest, float(burn.remaining))
+	return longest
+
+
 func _update_burn_effects(delta: float) -> void:
 	for target_id: int in burn_effects.keys():
 		var target: RumbleActor = actors.get(target_id)
 		if not target or target.health <= 0.0:
 			burn_effects.erase(target_id)
+			if target:
+				target.set_burning(false)
 			continue
 		var active: Array = []
 		for burn: Dictionary in burn_effects[target_id]:
@@ -3687,6 +3701,7 @@ func _update_burn_effects(delta: float) -> void:
 				active.append(burn)
 		if active.is_empty():
 			burn_effects.erase(target_id)
+			target.set_burning(false)
 		else:
 			burn_effects[target_id] = active
 
@@ -3754,11 +3769,16 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 			effects.burst(at, Color("ffbd76"), 3.2)
 			audio.play_impact("metal", at, 1.0)
 		"burst":
-			effects.burst(at, Color("ffd7a1") if weapon == "plane_grenade" else (Color("d8e9e2") if weapon == "extinguisher" else Color("fff6da")), 1.8)
-			audio.play_impact("soft", at, 0.95)
+			if weapon == "plane_grenade":
+				effects.plane_blast(at)
+			else:
+				effects.burst(at, Color("d8e9e2") if weapon == "extinguisher" else Color("fff6da"), 1.8)
+			audio.play_impact("metal" if weapon == "plane_grenade" else "soft", at, 1.0)
 		"hr_burn":
-			effects.burst(at, Color("ef8247"), 0.7)
+			effects.fire_burst(at, 1.0)
 			audio.play_impact("soft", at, 0.5)
+			if victim == multiplayer.get_unique_id():
+				ui.notify("YOU ARE ON FIRE", "kill")
 			if who == multiplayer.get_unique_id():
 				ui.notify("PERFORMANCE REVIEW INITIATED", "info")
 		"rifle_fire":
@@ -3932,6 +3952,7 @@ func _finish_round() -> void:
 	for actor: RumbleActor in actors.values():
 		actor.poison_doses.clear()
 		actor.poisoned = false
+		actor.set_burning(false)
 	for id: int in planes.keys():
 		_remove_plane(id)
 	for shot: RumbleProjectile in projectiles.values():
@@ -4119,7 +4140,7 @@ func _update_local_ui(delta: float) -> void:
 		prompt = "CLICK TO LOOK AROUND"
 	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,
 		"health": roof.health if piloting else actor.health, "health_max": RoofAccess.HELICOPTER_HEALTH if piloting else 100.0, "piloting": piloting,
-		"poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": actor.weapon_kind.replace("_", " ") if not actor.weapon_kind.is_empty() else "Bare hands", "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining})
+		"poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": actor.weapon_kind.replace("_", " ") if not actor.weapon_kind.is_empty() else "Bare hands", "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining, "burn_remaining": _burn_remaining(actor.actor_id)})
 	minimap_clock += delta
 	if minimap_clock >= 1.0 / 30.0:
 		minimap_clock = 0.0
@@ -4159,6 +4180,7 @@ func _snapshot(incremental: bool = false) -> Dictionary:
 		people.append({"id": actor.actor_id, "name": actor.nickname, "bot": actor.is_bot, "rig": actor.capture_physics(), "held": int(held_bodies.get(actor.actor_id, -1)), "y": actor.aim_yaw, "a": actor.aim_pitch, "hp": actor.health, "s": actor.score, "d": actor.deaths, "w": actor.weapon_kind, "parts": actor.remaining_parts.duplicate(), "protect": maxf(0.0, actor.protected_until - now), "dead": maxf(0.0, actor.dead_until - now), "charging": charge_starts.has(actor.actor_id), "charge": _charge_fraction(float(charge_starts.get(actor.actor_id, now))), "alts": PackedStringArray(loadouts.get(actor.actor_id, PackedStringArray())), "seat": maxf(0.0, actor.seated_until - now), "ks": streak, "keys": _keys_fired(actor), "munch": maxf(0.0, float(actor.get_meta("munchies_until", 0.0)) - now)})
 		people.back()["roof_warp"] = int(actor.get_meta("roof_warp", 0))
 		people.back()["poisoned"] = actor.poisoned
+		people.back()["burn"] = _burn_remaining(actor.actor_id)
 		if not actor.is_bot:
 			people.back()["last_release"] = actor.get_meta("last_release", 0)
 			people.back()["personnel"] = actor.personnel
@@ -4475,6 +4497,7 @@ func _apply_snapshot(state: Dictionary, force_snap: bool = false) -> void:
 		replicated_streak["radar_until"] = _now() + float(replicated_streak.get("radar_remaining", 0.0))
 		killstreaks[id] = replicated_streak
 		actor.set_rifle_active(int(replicated_streak.get("rifle_ammo", 0)) > 0)
+		actor.set_burning(float(data.get("burn", 0.0)) > 0.0)
 		var held := int(data.held)
 		if actor.is_local:
 			for pending: int in release_previews.keys():
