@@ -148,10 +148,11 @@ func load_scene_props() -> void:
 	boss_body.collision_mask = 0
 	boss_body.set_meta("focus_boss",true)
 	scenery.add_child(boss_body)
-	# Bake the actual mesh scales into the convex shapes (Jolt queries use unit bases).
+	# Bake part scales into the convex shapes (Jolt queries use unit bases).
 	for part: MeshInstance3D in model.get_children():
 		var shape := ConvexPolygonShape3D.new()
-		var points := part.mesh.get_faces()
+		var collision_mesh: Mesh = part.get_meta("collision_mesh", part.mesh)
+		var points := collision_mesh.get_faces()
 		for i in points.size():
 			points[i] *= part.scale
 		shape.points = points

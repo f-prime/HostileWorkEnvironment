@@ -14,6 +14,8 @@ func check(ok: bool, message: String) -> void:
 func run() -> void:
 	var game = Game.instantiate()
 	root.add_child(game)
+	game.audio.playback_enabled = false
+	game.music = null
 	game._switch_arena("focus_group")
 	var focus = game.arena.focus
 	for i in 5:
@@ -205,6 +207,28 @@ func run() -> void:
 		elif id == focus.PLAY:
 			await physics_frame
 			await physics_frame
+			var baby: Node3D = focus.subjects[focus.PLAY]
+			check(baby.get_node("Head").mesh is BoxMesh and baby.get_node("Torso").mesh is BoxMesh
+				and baby.get_node("Diaper").mesh is BoxMesh and baby.get_node("Pacifier").mesh is BoxMesh,
+				"The crawling baby uses the employees' blocky style with recognizable baby details")
+			var head: MeshInstance3D = baby.get_node("Head")
+			var head_collider: CollisionShape3D = focus.boss_body.get_child(head.get_index())
+			var sphere := SphereMesh.new()
+			sphere.radial_segments = 14
+			sphere.rings = 8
+			var original_points := sphere.get_faces()
+			for index in original_points.size():
+				original_points[index] *= Vector3(1.21, 1.24, 1.07)
+			check(focus.touch_shapes.size() == 13 and head_collider.position == Vector3(0, 1.51, -0.91)
+				and head_collider.shape.points == original_points, "The blocky model preserves the original boss hitboxes")
+			var limbs := 0
+			for part: MeshInstance3D in baby.get_children():
+				if not part.has_meta("crawl_phase"):
+					continue
+				var collision: CollisionShape3D = focus.boss_body.get_child(part.get_index())
+				if part.mesh is BoxMesh and collision.position.is_equal_approx(part.position):
+					limbs += 1
+			check(limbs == 4, "All four blocky limbs crawl with their original collision poses")
 			actor.reset_at(Vector3(0,0.65,0))
 			actor.play_surface = focus.surface_under(actor.position)
 			check(actor.play_surface == "bounce" and actor._jump_speed() > 10,"Inflatable bed boosts jump")
