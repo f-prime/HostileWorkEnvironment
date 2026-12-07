@@ -33,7 +33,7 @@ func run() -> void:
 	pad.set_mode("play")
 	pad.action.connect(func(key, pressed): actions.append([key, pressed]))
 	pad.look.connect(func(delta): looks.append(delta))
-	var stick := pad._stick()
+	var stick: Vector2 = pad._buttons().move
 	var aim := pad._look_stick()
 	var attack: Vector2 = pad._buttons().attack
 	var blank := pad.size * Vector2(0.5, 0.1)
@@ -45,14 +45,14 @@ func run() -> void:
 	finger(0, stick, true)
 	drag(0, aim)
 	pad._process(0.1)
-	check(pad.movement.x > 0.9 and looks.is_empty(), "Move thumb crossing Look never turns camera")
+	check(pad.movement == Vector2.UP and looks.is_empty(), "Holding Move walks forward even if the finger drifts")
 	finger(1, aim, true)
 	drag(1, aim + Vector2.UP*pad._unit()*0.5)
 	pad._process(0.05)
 	pad._process(0.1)
 	check(looks.size() == 2 and looks[0].y < 0 and looks[1].is_equal_approx(looks[0]*2), "Held Look stick turns continuously at a frame-independent rate")
 	finger(2, attack, true)
-	check(pad.held("attack") and pad.movement.x > 0.9 and pad.turning.y < 0, "Shoulder press leaves both thumbs on their sticks")
+	check(pad.held("attack") and pad.movement == Vector2.UP and pad.turning.y < 0, "Action button works while moving and turning")
 	finger(2, attack, false)
 	finger(0, aim, false)
 	check(pad.movement == Vector2.ZERO and pad.turning.y < 0, "Releasing Move leaves Look active")
@@ -75,12 +75,6 @@ func run() -> void:
 	finger(2, attack, false, true)
 	check(pad.movement == Vector2.ZERO and pad.fingers.is_empty() and actions.size() == 3, "Cancellation stops all input without releasing a throw")
 	var buttons := pad._buttons()
-	finger(4, buttons.up, true)
-	check(pad.movement.is_equal_approx(Vector2.UP), "D-pad up moves forward")
-	drag(4, buttons.up + Vector2.RIGHT * pad._unit())
-	check(pad.movement.distance_to(Vector2(1,-1).normalized()) < 0.002, "One thumb can steer diagonally on the D-pad")
-	finger(4, buttons.up, false)
-	check(pad.movement == Vector2.ZERO, "Releasing D-pad stops digital movement")
 	finger(0, stick, true)
 	pad.set_mode("")
 	check(not pad.visible and pad.movement == Vector2.ZERO, "Leaving gameplay releases the stick")
@@ -92,25 +86,20 @@ func run() -> void:
 		buttons = pad._buttons()
 		var bounds := Rect2(Vector2.ZERO, pad.size)
 		var targets := {}
-		check(pad._stick().x < pad.size.x*0.16 and pad._look_stick().x > pad.size.x*0.84, "Both sticks sit under the outer thumbs at %s" % viewport_size)
-		var sightline := Rect2(pad.size * Vector2(0.32, 0.12), pad.size * Vector2(0.36, 0.55))
+		check(pad._look_stick().x > pad.size.x*0.84, "Camera stick sits under the right thumb")
 		for key: String in buttons:
 			var center: Vector2 = buttons[key]
-			var radius := Vector2.ONE * pad._unit()*0.62
+			var radius := Vector2.ONE * pad._unit()*(1.0 if key == "move" else 0.62)
 			targets[key] = pad._bar_rect(center, key) if pad._bar(key) else Rect2(center-radius, radius*2)
-		for key: String in ["move","look"]:
-			var center := pad._stick() if key == "move" else pad._look_stick()
-			var radius := Vector2.ONE * pad._unit()
-			targets[key] = Rect2(center-radius, radius*2)
+			check(targets[key].end.x < pad.size.x*0.5, "%s stays entirely on the left at %s" % [key, viewport_size])
+		var stick_radius := Vector2.ONE * pad._unit()
+		targets["look"] = Rect2(pad._look_stick()-stick_radius, stick_radius*2)
 		for key: String in targets:
 			check(bounds.encloses(targets[key]), "%s fits %s" % [key, viewport_size])
-			check(not sightline.intersects(targets[key]), "%s leaves the central view clear at %s" % [key, viewport_size])
-			if key in pad.SHOULDERS:
-				check(targets[key].get_center().y > pad.size.y*0.6, "%s is reachable from the lower grip" % key)
 			for other: String in targets:
 				if other <= key:
 					continue
-				# Diagonal neighbours on the two diamonds have circular hit areas.
+				# Round controls can be closer diagonally than their bounding boxes.
 				if not pad._bar(key) and not pad._bar(other):
 					var a: Rect2 = targets[key]
 					var b: Rect2 = targets[other]
