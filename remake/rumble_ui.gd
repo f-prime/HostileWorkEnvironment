@@ -1434,22 +1434,104 @@ func set_scoreboard(entries: Array, visible: bool) -> void:
 func notify(text: String, kind: String = "info") -> void:
 	if text.strip_edges().is_empty():
 		return
+	var card := _notice_card(kind)
+	var column := _box(card)
+	column.add_theme_constant_override("separation", 3)
+	_label(column, "INTERNAL MEMO / " + kind.to_upper().left(16), 10, MUTED)
+	var body := _wrap(_label(column, text.left(180), 14))
+	body.max_lines_visible = 3
+
+
+func show_knockout(attacker: String, victim: String, weapon: String) -> void:
+	var row := _box(_notice_card("ko"), true)
+	row.add_theme_constant_override("separation", 4)
+	row.accessibility_name = "%s knocked out %s with %s" % [attacker, victim, weapon.replace("_", " ")]
+	var killer := _label(row, attacker, 14)
+	killer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_add_kill_icon(row, weapon)
+	var defeated := _label(row, victim, 14)
+	for name_label: Label in [killer, defeated]:
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+
+func _notice_card(kind: String) -> PanelContainer:
 	var notice_limit := 2 if _root.size.x < 1000 or _root.size.y < 680 else 3
 	while _notices.size() >= notice_limit:
 		var oldest: Dictionary = _notices.pop_front()
 		_feed.remove_child(oldest.node)
 		oldest.node.queue_free()
 	var card := _panel(_feed)
-	var style := _style(PAPER, ORANGE if kind in ["error", "warning", "kill", "success"] else INK, 0)
+	var style := _style(PAPER, ORANGE if kind in ["error", "warning", "kill", "ko", "success"] else INK, 0)
 	style.border_width_left = 4
+	if kind == "ko":
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
 	card.add_theme_stylebox_override("panel", style)
-	var column := _box(card)
-	column.add_theme_constant_override("separation", 3)
-	_label(column, "INTERNAL MEMO / " + kind.to_upper().left(16), 10, MUTED)
-	var body := _wrap(_label(column, text.left(180), 14))
-	body.max_lines_visible = 3
 	_notices.append({"node": card, "remaining": 4.5})
 	set_process(true)
+	return card
+
+
+func _add_kill_icon(parent: Control, weapon: String) -> void:
+	var icon := TextureRect.new()
+	icon.custom_minimum_size = Vector2(44, 34)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(icon)
+	var path := ""
+	match weapon:
+		"fists", "shove":
+			path = "M5 13V7h3v4h1V5h3v6h1V4h3v7h1V6h3v11l-4 4H8l-4-5-2-5 2-1z"
+		"plane_grenade":
+			path = "M2 11 22 3l-6 19-5-7 7-8-9 6z"
+		"hr_fire":
+			path = "M12 1c1 6 7 8 7 14a7 7 0 0 1-14 0c0-3 2-6 4-8 0 4 2 4 2 4s3-4 1-10z"
+	if not path.is_empty():
+		var image := Image.new()
+		image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24"><path fill="#263e42" d="%s"/></svg>' % path)
+		icon.texture = ImageTexture.create_from_image(image)
+		return
+
+	# Render the whole item, even when one detached component delivered the KO.
+	var base := "keyboard" if weapon == "keycap" else weapon
+	if base == "food_poison":
+		base = "rotten_banana"
+	elif base not in WeaponCatalog.KINDS and base != "m16":
+		base = "skull"
+	var view := SubViewport.new()
+	view.size = Vector2i(88, 68)
+	view.own_world_3d = true
+	view.transparent_bg = true
+	icon.add_child(view)
+	var model: Node3D = preload("res://remake/m16_art.gd").new() if base == "m16" else WeaponCatalog.make_model(base)
+	view.add_child(model)
+	var bounds: AABB
+	if base == "m16":
+		for mesh: MeshInstance3D in model.get_children():
+			var part := mesh.transform * mesh.get_aabb()
+			bounds = bounds.merge(part) if bounds.has_volume() else part
+	else:
+		bounds = WeaponCatalog.assembly_bounds(base, WeaponCatalog.component_ids(base))
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = bounds.size.length() * 1.05
+	var environment := Environment.new()
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color.WHITE
+	environment.ambient_light_energy = 0.75
+	camera.environment = environment
+	view.add_child(camera)
+	var center := bounds.get_center()
+	camera.position = center + Vector3(1.6, 1.3, -1.7).normalized() * (bounds.size.length() + 1.0)
+	camera.look_at(center)
+	camera.make_current()
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-40, 135, 0)
+	view.add_child(light)
+	icon.texture = view.get_texture()
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func hit_feedback(lethal: bool) -> void:

@@ -3386,14 +3386,15 @@ func _block_thrown_shot(supply: RumblePickup, holder: RumbleActor, shot: RumbleP
 			# A Riot Shield shrugs off keycaps without losing a piece.
 			_broadcast("combat_event", ["block", id, shot.owner_id, at, supply.kind])
 		else:
-			_held_shield_impact(supply, id, shot.owner_id, shot.mass, shot.impact_velocity.length(), "impact", at, shot.damage, shot.knockback)
+			_held_shield_impact(supply, id, shot.owner_id, shot.mass, shot.impact_velocity.length(), "impact", at,
+				shot.damage, shot.knockback, shot.kind)
 	if shot.vanishes_on_impact:
 		_remove_shot(shot)
 
 
 ## Resolves one hit against carried furniture. Rockets use the returned
 ## penetration for their subsequent blast.
-func _held_shield_impact(supply: RumblePickup, holder_id: int, attacker_id: int, hit_mass: float, speed: float, hit_class: String, at: Vector3, damage: float = 0.0, knockback: float = 0.0) -> Dictionary:
+func _held_shield_impact(supply: RumblePickup, holder_id: int, attacker_id: int, hit_mass: float, speed: float, hit_class: String, at: Vector3, damage: float = 0.0, knockback: float = 0.0, weapon := "impact") -> Dictionary:
 	var holder: RumbleActor = actors.get(holder_id)
 	if not holder or not is_instance_valid(supply):
 		return {}
@@ -3410,7 +3411,7 @@ func _held_shield_impact(supply: RumblePickup, holder_id: int, attacker_id: int,
 		var direction := at - holder.global_position
 		if direction.length_squared() < 0.0001:
 			direction = Vector3.UP
-		_damage(holder, attacker_id, damage * penetration, direction.normalized() * knockback * penetration, "impact", at)
+		_damage(holder, attacker_id, damage * penetration, direction.normalized() * knockback * penetration, weapon, at)
 	return absorbed
 
 
@@ -3497,7 +3498,6 @@ func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3
 		charge_starts.erase(target.actor_id)
 		if actors.has(attacker):
 			_award_kills(attacker,1)
-			_broadcast("announce", ["%s  >  %s" % [actors[attacker].nickname, target.nickname], "ko"])
 			if attacker != target.actor_id and uses_alt(attacker, "smoke_break") and randf() < vape_drop_chance:
 				_drop_vape(target)
 		if component != "memo": # Resolve the whole blast before awarding an overtime win.
@@ -3854,6 +3854,8 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 			var target: RumbleActor = actors.get(victim)
 			if target:
 				target.impact_feedback(0.6)
+				if kind == "ko" and actor:
+					ui.show_knockout(actor.nickname, target.nickname, weapon)
 			audio.play_body_contact(at, kind == "ko", victim == multiplayer.get_unique_id())
 			if who == multiplayer.get_unique_id():
 				if strength > 0.0:
@@ -3863,7 +3865,8 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 				if target and actor:
 					var local_direction := Basis(Vector3.UP, target.aim_yaw).inverse() * (actor.position - target.position)
 					ui.damage_feedback(Vector2(local_direction.x, local_direction.z))
-				ui.notify("You were reassigned by %s" % actor.nickname if kind == "ko" and actor else "Incoming complaint!", "damage")
+				if kind == "hit":
+					ui.notify("Incoming complaint!", "damage")
 
 
 func _connected_recipients() -> PackedInt32Array:

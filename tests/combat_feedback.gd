@@ -46,6 +46,7 @@ func _run() -> void:
 	game = load("res://remake/Rumble.tscn").instantiate()
 	root.add_child(game)
 	current_scene = game
+	game.music = null
 	await wait_real(0.5)
 	preload("res://tests/match_fixture.gd").stage(game)
 	for employee in game.actors.values():
@@ -180,10 +181,33 @@ func _run() -> void:
 	check(game.projectiles[serial_before + 1].charged > 0.5, "the server applies charge to a deliberate throw")
 	check(not game.charge_starts.has(1), "releasing a held throw clears the charge")
 
-	# Lethal damage keeps the distinct KO marker.
+	# A lethal component hit shows the whole object between player names.
 	victim.health = 5.0
+	game.ui._clear_notices()
 	game.ui._crosshair.clear()
-	game._damage(victim, 1, 25.0, Vector3.ZERO, "chair")
+	at = victim.position + Vector3.UP
+	game.projectile_serial += 1
+	shot = game._spawn_shot(game.projectile_serial, 1, "chair", "base", 0.0,
+		Transform3D(Basis.IDENTITY, at), Vector3.FORWARD * 12.0)
+	shot.damage = 25.0
+	game._shot_contact(shot, victim, at, Vector3.BACK)
 	check(game.ui._crosshair.hit_left > 0.0 and game.ui._crosshair.lethal, "lethal damage keeps the KO marker")
+	if check(game.ui._notices.size() == 1, "a lethal hit produces one killfeed row"):
+		var row: HBoxContainer = game.ui._notices.back().node.get_child(0)
+		var icon: TextureRect = row.get_child(1)
+		check(row.get_child(0).text == actor.nickname and row.get_child(2).text == victim.nickname,
+			"the names frame the icon without a text description")
+		var thumbnail: SubViewport = icon.get_child(0)
+		var model := thumbnail.get_node_or_null("ChairModel")
+		check(model != null and model.get_child_count() == Catalog.component_ids("chair").size(),
+			"a chair base KO uses the full chair model")
+		if DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			var image := icon.texture.get_image()
+			check(image != null and image.get_used_rect().has_area(), "the icon renders visible pixels")
+	game.ui._clear_notices()
+	game.ui.show_knockout(actor.nickname, victim.nickname, "keycap")
+	var key_icon: TextureRect = game.ui._notices.back().node.get_child(0).get_child(1)
+	check(key_icon.get_child(0).has_node("KeyboardModel"), "a keycap KO uses a keyboard icon")
 
 	await finish()
