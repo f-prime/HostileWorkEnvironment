@@ -124,7 +124,9 @@ func _run() -> void:
 	var deadline := Time.get_ticks_msec() + 2000
 	while victim.health >= start_health and Time.get_ticks_msec() < deadline:
 		await physics_frame
-	check(is_equal_approx(start_health - victim.health, Rules.KEY_SHOT_DAMAGE), "a keycap hit lands for 3 damage")
+	var damage: float = start_health - victim.health
+	var valid_damage := [Rules.KEY_SHOT_DAMAGE * 0.75, Rules.KEY_SHOT_DAMAGE, Rules.KEY_SHOT_DAMAGE * 1.5]
+	check(damage in valid_damage, "one physical keycap hits for a valid body-zone damage amount (%.2f)" % damage)
 	await wait_real(Rules.KEY_SHOT_LIFE + 0.3)
 	check(keycaps().is_empty(), "keycaps expire after KEY_SHOT_LIFE")
 

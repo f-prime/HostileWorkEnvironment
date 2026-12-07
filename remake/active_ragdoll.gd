@@ -3,6 +3,7 @@ extends Node3D
 
 const PELVIS_HEIGHT := 0.80
 const CROUCH_DROP := 0.43
+enum HitZone { BODY, HEAD, LIMB }
 var low := false
 var knee_slide := false
 var _standing_clearance := BoxShape3D.new()
@@ -80,6 +81,7 @@ func build(actor: Node3D, authoritative: bool) -> void:
 		body.collision_mask = 1 | 2 | 4 | 8 | 16
 		body.set_meta("actor_id", actor.get("actor_id"))
 		body.set_meta("actor", actor)
+		body.set_meta("hit_zone", HitZone.LIMB if i >= 3 else (HitZone.HEAD if i == 2 else HitZone.BODY))
 		body.continuous_cd = true
 		body.linear_damp = 0.15
 		body.angular_damp = 0.8

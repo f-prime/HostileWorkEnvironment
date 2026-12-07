@@ -72,6 +72,22 @@ func _run() -> void:
 	victim.protected_until = 0.0
 	victim.health = 100.0
 
+	# Direct throws use the first contacted rig body, even if they later touch the head.
+	for sample: Vector2 in [Vector2(2, 75), Vector2(1, 50), Vector2(0, 50), Vector2(3, 37.5), Vector2(8, 37.5)]:
+		var body: RigidBody3D = victim._rig.bodies[int(sample.x)]
+		victim.health = 100.0
+		game.projectile_serial += 1
+		var zoned_shot = game._spawn_shot(game.projectile_serial, 1, "chair", "base", 0.0,
+			Transform3D(Basis.IDENTITY, body.global_position), Vector3.FORWARD)
+		zoned_shot.damage = 50.0
+		zoned_shot.knockback = 0.0
+		game._shot_contact(zoned_shot, body, body.global_position, Vector3.BACK)
+		var head: RigidBody3D = victim._rig.bodies[2]
+		game._shot_contact(zoned_shot, head, head.global_position, Vector3.BACK)
+		check(is_equal_approx(victim.health, 100.0 - sample.y), "%s takes %s damage once from a 50-damage throw" % [body.name, sample.y])
+		game._remove_shot(zoned_shot)
+	victim.health = 100.0
+
 	# Headless disables playback; re-enable it for the routing assertions.
 	var audio_was_enabled: bool = game.audio.playback_enabled
 	game.audio.playback_enabled = true

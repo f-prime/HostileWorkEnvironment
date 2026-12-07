@@ -68,6 +68,8 @@ const HR_BURN_SECONDS := 10.0
 const HR_BURN_TICKS := 10
 const RIFLE_ROUNDS := 60
 const RIFLE_DAMAGE := 50.0
+const HEAD_HIT_DAMAGE_SCALE := 1.5
+const LIMB_HIT_DAMAGE_SCALE := 0.75
 ## Attack must be held this long before a throw starts charging. Shorter taps
 ## throw one normal piece immediately, so rapid clicks never build power.
 const THROW_HOLD_DELAY := 0.15
@@ -1800,9 +1802,10 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 					_damage(holder_actor, id, RIFLE_DAMAGE, direction * 4.0, "m16", at)
 				_broadcast("combat_event", ["rifle_fire", id, rifle_supply.holder_id, at, "m16"])
 				return
-			var rifle_target := _actor_for(rifle_sight.get("collider")) if not rifle_sight.is_empty() else null
+			var rifle_collider: Object = rifle_sight.get("collider")
+			var rifle_target := _actor_for(rifle_collider)
 			if rifle_target and rifle_target.actor_id != id and rifle_target.health > 0.0:
-				_damage(rifle_target, id, RIFLE_DAMAGE, direction * 4.0, "m16", at)
+				_damage(rifle_target, id, RIFLE_DAMAGE * _direct_hit_scale(rifle_collider), direction * 4.0, "m16", at)
 			_broadcast("combat_event", ["rifle_fire", id, rifle_target.actor_id if rifle_target else 0, at, "m16"])
 		"grapple":
 			var target := _grapple_candidate(actor)
@@ -2200,6 +2203,15 @@ func _actor_for(collider: Object) -> RumbleActor:
 	if collider is RumbleActor:
 		return collider
 	return collider.get_meta("actor") as RumbleActor if collider is Node and collider.has_meta("actor") else null
+
+
+func _direct_hit_scale(collider: Object) -> float:
+	match collider.get_meta("hit_zone", Actor.ActiveRagdoll.HitZone.BODY):
+		Actor.ActiveRagdoll.HitZone.HEAD:
+			return HEAD_HIT_DAMAGE_SCALE
+		Actor.ActiveRagdoll.HitZone.LIMB:
+			return LIMB_HIT_DAMAGE_SCALE
+	return 1.0
 
 
 func _aim_query(actor: RumbleActor, distance: float, direction := Vector3.ZERO, extra_mask := 0) -> Dictionary:
@@ -3254,7 +3266,7 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 	if shot.kind in Catalog.OBJECTIVE_ITEMS:
 		if target and _can_damage(target, shot.owner_id):
 			shot.armed = false
-			_thrown_hit(target, shot, at)
+			_thrown_hit(target, shot, collider, at)
 		elif not target:
 			_part_impact(shot, collider, _pickup_for(collider), at, _normal)
 		return
@@ -3269,7 +3281,7 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 				_shield_hit(target, shot.owner_id, at)
 			return
 		var landed := _can_damage(target, shot.owner_id)
-		_thrown_hit(target, shot, at)
+		_thrown_hit(target, shot, collider, at)
 		if landed and shot.has_meta("hot_seat"):
 			_seat(target)
 		if shot.vanishes_on_impact:
@@ -3444,9 +3456,9 @@ func _can_damage(target: RumbleActor, attacker: int) -> bool:
 		and target.actor_id != attacker and not target.piloting
 
 
-func _thrown_hit(target: RumbleActor, shot: RumbleProjectile, at: Vector3) -> void:
+func _thrown_hit(target: RumbleActor, shot: RumbleProjectile, collider: Object, at: Vector3) -> void:
 	var impulse := shot.impact_velocity.normalized() * shot.knockback
-	var damage := shot.damage
+	var damage := shot.damage * _direct_hit_scale(collider)
 	var repeat_hit := false
 	var volley: Dictionary = shot.get_meta("key_volley", {})
 	if not volley.is_empty() and _can_damage(target, shot.owner_id):

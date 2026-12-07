@@ -86,7 +86,7 @@ func check_stack(player, victim) -> void:
 
 	game.attack_ready.erase(1)
 	# A render update may still sample the rig's pre-teleport eye position.
-	player.camera.global_position = victim.global_position + Vector3(0, 1.53, 3)
+	player.camera.global_position = victim._rig.bodies[1].global_position + Vector3.BACK * 3.0
 	player._rig.low = true
 	player._rig.knee_slide = true
 	player.slide_direction = Vector3.FORWARD
@@ -94,13 +94,24 @@ func check_stack(player, victim) -> void:
 	var snapshot: Dictionary = people[people.map(func(person): return person.id).find(player.actor_id)]
 	check(snapshot.ks.rifle_ammo == 60 and snapshot.movement.low and snapshot.movement.slide_direction == Vector3.FORWARD, "match snapshot carries rifle ammo and sliding stance")
 	game.perform_action(1, "killstreak", {})
-	check(victim.health == 50.0, "M16 can hit for full damage during a knee slide")
+	check(victim.health == 50.0, "M16 torso hit does 50 damage during a knee slide")
 	player._rig.low = false
 	player._rig.knee_slide = false
+	victim.health = 100.0
+	player.camera.global_position = victim._rig.bodies[2].global_position + Vector3.BACK * 3.0
 	game.attack_ready.erase(1)
 	game.perform_action(1, "killstreak", {})
-	check(victim.health == 0.0, "second F-driven M16 round is lethal")
-	for step in game.RIFLE_ROUNDS - 2:
+	check(victim.health == 25.0, "M16 headshot does 75 damage without one-shotting a healthy player")
+	victim.health = 100.0
+	player.camera.global_position = victim._rig.bodies[8].global_position + Vector3.BACK * 3.0
+	game.attack_ready.erase(1)
+	game.perform_action(1, "killstreak", {})
+	check(victim.health == 62.5, "M16 leg hit does 37.5 damage")
+	player.camera.global_position = victim._rig.bodies[2].global_position + Vector3.BACK * 3.0
+	game.attack_ready.erase(1)
+	game.perform_action(1, "killstreak", {})
+	check(victim.health == 0.0, "an M16 headshot finishes a wounded player")
+	for step in game.RIFLE_ROUNDS - 4:
 		game.attack_ready.erase(1)
 		game.perform_action(1, "killstreak", {})
 	state = game.killstreaks[1]

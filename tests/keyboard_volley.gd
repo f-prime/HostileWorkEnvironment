@@ -149,10 +149,11 @@ func _run() -> void:
 	game.audio.stop_all()
 	var cues: int = game.audio.events_played
 	var point: Vector3 = blast[0].global_position
-	game._shot_contact(blast[0], victim, point, Vector3.BACK)
-	game._shot_contact(blast[1], victim, point, Vector3.BACK)
-	check(victim.health == 2.0 and game.audio.events_played == cues + 2, "multiple pellets damage the victim but only the first plays feedback")
-	game._shot_contact(blast[2], victim, point, Vector3.BACK)
+	game._shot_contact(blast[0], victim._rig.bodies[2], point, Vector3.BACK)
+	game._shot_contact(blast[1], victim._rig.bodies[3], point, Vector3.BACK)
+	check(is_equal_approx(victim.health, 1.25) and game.audio.events_played == cues + 2,
+		"head and limb pellets use their own damage scales but only the first plays feedback")
+	game._shot_contact(blast[2], victim._rig.bodies[1], point, Vector3.BACK)
 	check(victim.health == 0.0 and game.ui._crosshair.lethal and game.audio.events_played == cues + 3,
 		"a later lethal pellet upgrades the marker without a second hit click")
 	game.audio.playback_enabled = false
