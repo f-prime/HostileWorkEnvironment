@@ -184,15 +184,15 @@ func _run() -> void:
 
 	# A carried Riot Shield blocks keycaps without spending a piece.
 	victim.health = 100.0
-	game.loadouts[victim.actor_id] = PackedStringArray(["desk"])
+	game.loadouts[victim.actor_id] = PackedStringArray(["table"])
 	victim.reset_at(Vector3(0, 50.05, -6))
 	await wait_real(0.3)
-	await arm(victim, "desk")
+	await arm(victim, "table")
 	victim.aim_yaw = PI
 	victim.aim_pitch = 0.0
 	await wait_real(0.2)
 	var pieces: int = victim.remaining_parts.size()
-	check(game.is_shielding(victim) and pieces == Catalog.component_ids("desk").size(), "the victim raises a full desk shield")
+	check(game.is_shielding(victim) and pieces == Catalog.component_ids("table").size(), "the victim raises a full table shield")
 	var shielded = keycap(actor.actor_id, victim.position + Vector3(0, 1.0, 3.0), Vector3.FORWARD)
 	game._shot_contact(shielded, victim, victim.position + Vector3.UP, Vector3.BACK)
 	check(victim.remaining_parts.size() == pieces and victim.health == 100.0, "a facing Riot Shield blocks keycaps without losing a piece")

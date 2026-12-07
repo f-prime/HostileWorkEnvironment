@@ -97,6 +97,8 @@ func build(arena) -> void:
 	for side: float in [-1.0, 1.0]:
 		arena._pickup("apple", Vector3(side * 6.8, 0.02, 14.6))
 		arena._pickup("sandwich", Vector3(side * 6.8, 0.02, -10.8))
+	arena._coffee_station(Vector3(6.5, 0.02, -10.1), PI)
+	arena._label("BREAK ROOM", Vector3(6.5, 1.0, -9.55), 23, Color.WHEAT, PI)
 	for side in 4:
 		var yaw := side*PI/2
 		for row in 2:

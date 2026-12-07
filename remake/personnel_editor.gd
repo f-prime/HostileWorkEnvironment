@@ -3,11 +3,15 @@ extends PanelContainer
 signal changed(choices: PackedByteArray)
 
 const Personnel = preload("res://remake/personnel.gd")
+const DeskSupplies = preload("res://remake/desk_supplies.gd")
 var choices := Personnel.clean(null)
 var _values: Array[Button] = []
 var _rows: Array[Control] = []
 var _status: Label
 var _preview: RumbleActor
+var _desk_preview: DeskSupplies
+var _show_desk := false
+var _preview_camera: Camera3D
 var _viewport: SubViewport
 var _preview_parent: Control
 var _preview_image: TextureRect
@@ -88,6 +92,7 @@ func _build_preview(parent: Control) -> void:
 	_preview_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(_preview_image)
 	var camera := Camera3D.new()
+	_preview_camera = camera
 	_viewport.add_child(camera)
 	camera.position = Vector3(1.10, 1.36, -3.30)
 	camera.fov = 39
@@ -119,6 +124,18 @@ func _refresh_preview() -> void:
 		return
 	if not _viewport:
 		_build_preview(_preview_parent)
+	if _show_desk and not _desk_preview:
+		_desk_preview = DeskSupplies.new()
+		_viewport.add_child(_desk_preview)
+		var menu := get_tree().get_first_node_in_group("session_menu") as SessionMenu
+		_desk_preview.build_decor_preview(menu.player_name if menu else "Employee", choices)
+		_desk_preview.set_process(false)
+	_preview.visible = not _show_desk
+	if _desk_preview:
+		_desk_preview.visible = _show_desk
+		_desk_preview.update_desk(45.0, choices)
+	_preview_camera.position = Vector3(1.0, 1.55, 2.6) if _show_desk else Vector3(1.10, 1.36, -3.30)
+	_preview_camera.look_at(Vector3(0, 0.79 if _show_desk else 1.04, 0))
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
@@ -143,8 +160,10 @@ func set_save_status(ok: bool) -> void:
 
 
 func _section(desk: bool) -> void:
+	_show_desk = desk
 	for i in _rows.size():
 		_rows[i].visible = (i >= Personnel.DRESS_FIELDS) == desk
+	_refresh_preview()
 
 
 func _cycle(index: int, direction: int) -> void:

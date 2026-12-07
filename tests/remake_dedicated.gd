@@ -13,7 +13,7 @@ var custom_map_path := ""
 
 
 func physics_checks(authoritative: bool) -> void:
-	check(game.PROTOCOL == 43, "Protocol 43: map food and keyboard releases")
+	check(game.PROTOCOL == 44, "Protocol 44: points, assists, coffee and workstation lean")
 	var state: Dictionary = game._snapshot()
 	check(state.frame is int and state.supplies.size() == game.arena.pickup_spawns.size() and state.planes.is_empty(), "frame, supplies, and empty plane state")
 	for data: Dictionary in state.actors:
@@ -182,7 +182,10 @@ func server() -> void:
 			game.remaining = minf(game.remaining, 0.2)
 		if rejected_clean and active_round < 0 and humans().size() == 1 and game.phase == "running":
 			active_round = game.round_number
-			game.actors[humans()[0]].score = 7
+			var leader: RumbleActor = game.actors[humans()[0]]
+			leader.score = 725
+			leader.kills = 7
+			leader.assists = 1
 			game.remaining = 90.0
 			game.active_round_play = 60.0
 			game.arena.set_felled_mask(1)
@@ -388,7 +391,9 @@ func client() -> void:
 		return
 	var id: int = game.multiplayer.get_unique_id()
 	var active_round: int = game.round_number
-	check(game.phase == "running" and game.remaining > 0 and game.remaining <= 90 and game.standings()[0].score == 7, "clients share active clock and existing leader's score")
+	var leader: Dictionary = game.standings()[0]
+	check(game.phase == "running" and game.remaining > 0 and game.remaining <= 90
+		and leader.score == 725 and leader.kills == 7 and leader.assists == 1, "clients share the clock, points, kills, and assists")
 	if "--late" in OS.get_cmdline_user_args():
 		check(not game.arena.yard_trees[0].visible and game.arena.yard_trees[0].collision_layer == 0, "late client receives felled tree state")
 		check(game.arena.room_name(game.actors[id].position).begins_with("L"), "late client starts on the arena floor")
@@ -576,10 +581,14 @@ func client() -> void:
 		view.yaw = PI * 0.5
 		view.pitch = 0.08
 		Input.action_press("jump")
+		Input.action_press("move_back")
 	var head: RigidBody3D = game.actors[sender]._rig.bodies[2]
-	while (kit.modes[straw] != kit.IN_HAND or head.global_basis.z.x < 0.9 or head.global_position.y < kit.chair.y + 1.52) and Time.get_ticks_msec() < deadline:
+	var seat_back: Vector3 = kit._keyboard_home.basis.z
+	while (kit.modes[straw] != kit.IN_HAND or head.global_basis.z.x < 0.9 or head.global_position.y < kit.chair.y + 1.52
+			or (head.global_position - kit.chair).dot(seat_back) < 0.16) and Time.get_ticks_msec() < deadline:
 		await physics_frame
 	check(kit.modes[straw] == kit.IN_HAND and head.global_basis.z.x > 0.9 and head.global_position.y > kit.chair.y + 1.52, "clients see the turned head above the divider and equipped straw")
+	check((head.global_position - kit.chair).dot(seat_back) >= 0.16, "clients see the employee lean back along their chair orientation")
 	# Attachment follows the rendered head in _process; the physics signal
 	# above can observe a new pose before the first render update for it.
 	await process_frame
@@ -603,6 +612,7 @@ func client() -> void:
 		view.pitch = asin(toward.normalized().y)
 		view.prop_action.emit("desk_toss", -1)
 		Input.action_release("jump")
+		Input.action_release("move_back")
 	while kit._stuck_pellets.is_empty() and Time.get_ticks_msec() < deadline:
 		await physics_frame
 	check(not kit._stuck_pellets.is_empty() and kit.modes[straw] == kit.IN_HAND,

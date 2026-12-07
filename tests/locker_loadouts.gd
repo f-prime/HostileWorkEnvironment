@@ -90,7 +90,7 @@ func _run() -> void:
 	for id: int in game.actors:
 		game.loadouts[id] = PackedStringArray()
 
-	check(Array(LoadoutRules.locker_kinds()) == ["chair", "monitor", "desk", "table", "smoke_break"], "locker lists only items that have an alt to pick")
+	check(Array(LoadoutRules.locker_kinds()) == ["chair", "monitor", "table", "smoke_break"], "desk no longer offers a Riot Shield upgrade")
 
 	game._begin_round()
 	var chair: Vector3 = actor.position
@@ -166,8 +166,13 @@ func _run() -> void:
 	var plain_shot = game.projectiles.get(game.projectile_serial)
 	check(plain_shot != null and not plain_shot.has_meta("hot_seat"), "default chair throws never seat anyone")
 	game._release_hold(1)
+	await arm(actor, "desk")
+	check(not game.is_shielding(actor), "a desk is ordinary furniture")
+	throw_part(1)
+	check(game.projectiles[game.projectile_serial].kind == "desk", "a held desk can still be thrown")
+	game._release_hold(1)
 
-	# Riot Shield: tables and desks are carried upright and soak one hit per piece.
+	# Riot Shield: tables are carried upright and soak one hit per piece.
 	for kind: String in LoadoutRules.SHIELD_KINDS:
 		game.loadouts[-1] = PackedStringArray([kind])
 		victim.reset_at(Vector3(6, 50.05, 0))
@@ -198,13 +203,12 @@ func _run() -> void:
 		var after = shot_at(victim, 1, "keyboard", actor.position + Vector3.UP)
 		game._shot_contact(after, victim, victim.position + Vector3.UP, Vector3.RIGHT)
 		check(victim.health < shield_health, "a broken %s shield blocks nothing" % kind)
-	check(Catalog.component_ids("table").size() == 2 and Catalog.component_ids("desk").size() == 5, "tables soak 2 hits and desks 5")
 	# Shoves are blocked too, and cost a piece; backs stay open.
 	victim.health = 100.0
 	actor.reset_at(Vector3(4.5, 50.05, 0))
 	await wait_real(0.3)
-	game.loadouts[-1] = PackedStringArray(["desk"])
-	await arm(victim, "desk")
+	game.loadouts[-1] = PackedStringArray(["table"])
+	await arm(victim, "table")
 	aim_at(victim, actor.position)
 	var desk_pieces: int = victim.remaining_parts.size()
 	victim.protected_until = 0.0

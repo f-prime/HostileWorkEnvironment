@@ -69,6 +69,22 @@ func run() -> void:
 	check(not employee.poisoned and is_equal_approx(employee.health, 80.0), "poison ends after five seconds and deals 20 damage")
 	check(game.ui._health_bar.get_theme_stylebox("fill") != game.ui._poison_fill, "the health bar returns to its normal color")
 	check(employee.score == 0, "eating food awards no score")
+	await take("coffee", Vector3.FORWARD)
+	game.perform_action(1, "killstreak")
+	check(employee.coffee_remaining() > 29.9 and is_equal_approx(employee._wish_velocity({"move": Vector2.UP}).length(),
+		employee.WALK_SPEED * 1.2), "coffee gives a thirty-second twenty-percent speed boost")
+	var chair: RumblePickup = game._new_pickup("chair", Catalog.component_ids("chair"), Transform3D(Basis.IDENTITY, employee.position))
+	game._take_hold(employee, chair)
+	game._drive_holds(0.1)
+	game.attack_ready.erase(1)
+	var recovery := float(Catalog.component("chair", chair.remaining_parts[0]).recovery)
+	game.perform_action(1, "quick_throw")
+	check(absf(float(game.attack_ready.get(1, 0.0)) - game._now() - recovery / 1.2) < 0.035, "coffee increases the throw rate by twenty percent")
+	game._release_hold(1, false)
+	game._remove_drop(chair.pickup_id)
+	game._remove_shot(game.projectiles[game.projectile_serial])
+	employee.coffee_until = game._now() - 1.0
+	check(is_equal_approx(employee.coffee_speed(), 1.0), "the boost wears off")
 
 	game.next_event = 0.0
 	game.remaining = 120.0
@@ -76,6 +92,13 @@ func run() -> void:
 	check(not food_at("apple").available and not food_at("sandwich").available and not food_at("rotten_banana").available, "office restock leaves food timers alone")
 	for kind: String in Catalog.FOOD:
 		var supply := food_at(kind)
+		if kind == "coffee":
+			var maker: RumblePickup = game.pickups[int(supply.get_meta("coffee_maker"))]
+			maker.set_available(false)
+			game.pickup_returns[supply.pickup_id] = game._now()
+			game._process(0.0)
+			check(not supply.available, "coffee does not restock without its maker")
+			game._restore_supply(maker, true)
 		game.pickup_returns[supply.pickup_id] = game._now()
 		game._process(0.0)
 		check(supply.available, kind + " returns when its timer is due")

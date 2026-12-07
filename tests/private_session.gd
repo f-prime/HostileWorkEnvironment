@@ -19,7 +19,12 @@ func check_food(game: Node) -> void:
 	for prop: RumblePickup in game.pickups.values():
 		if prop.available:
 			available[prop.kind] = true
+		if prop.kind == "coffee":
+			var maker: RumblePickup = game.pickups.get(int(prop.get_meta("coffee_maker", -1)))
+			check(maker != null and maker.kind == "coffee_machine" and maker.home_position.distance_to(prop.home_position) < 0.6,
+				"%s serves coffee next to its coffee maker" % game.map_id)
 	check(available.has("apple") and available.has("sandwich"), "%s has both healing foods available" % game.map_id)
+	check(available.has("coffee"), "%s has coffee available" % game.map_id)
 
 
 func _run() -> void:

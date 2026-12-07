@@ -115,7 +115,7 @@ func run() -> void:
 		await physics_frame
 		if victim.health <= 0:
 			break
-	check(stone.position.z < -9 and victim.health <= 0 and actor.score == score + 1, "blown object scores on actual impact beyond blower range")
+	check(stone.position.z < -9 and victim.health <= 0 and actor.score == score + 100, "blown object scores on actual impact beyond blower range")
 	stone.reset_home(Transform3D(Basis.IDENTITY, lane + Vector3.RIGHT * 4), stone.remaining_parts)
 	check(stone.wind_owner == 0, "reset furniture cannot retain blower damage")
 	victim.reset_at(lane + Vector3.FORWARD * 10.1)

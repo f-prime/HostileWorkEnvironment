@@ -107,6 +107,8 @@ static func build(a) -> void:
 	a._label("KEYS",Vector3(-16,0.57,-9.68),20,Color.WHEAT)
 	a._pickup("apple", Vector3(-16.27, 0.805, -10.12))
 	a._pickup("sandwich", Vector3(-15.74, 0.805, -10.12))
+	a._coffee_station(Vector3(-8.0, 0.04, -10.0))
+	a._label("BREAK ROOM", Vector3(-8.0, 1.01, -9.45), 20, Color.WHEAT)
 	for p: Vector3 in [Vector3(-20,0,2),Vector3(-18,0,14),Vector3(0,0,16),Vector3(18,0,14),Vector3(22,0,0),Vector3(20,0,-13),Vector3(0,0,-14),Vector3(-16,0,-16),Vector3(-2,0,6),Vector3(9,0,14),Vector3(-10,0,-2),Vector3(8,0,-12)]:
 		a.spawn_points.append(a.to_global(p))
 	# Crushed shells stacked in rows, with mismatched paint and exposed grilles.

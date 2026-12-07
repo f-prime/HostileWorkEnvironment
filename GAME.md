@@ -55,7 +55,7 @@ Kills are counted per actor, are awarded only through authoritative damage, and 
 
 | Kills | Reward | Details |
 | --- | --- | --- |
-| 3 | Paperwork Airstrike | `F` launches a controllable paper airplane carrying one grenade. It detonates on impact, after 20 seconds, or when triggered early with `F` or left mouse. A direct hit deals 100 damage; splash falls linearly from 100 at the blast center to zero at 5 m, requires line of sight, and excludes its owner. The enlarged plane trails paper and carries a beacon so every client sees it; detonation is a fireball, smoke plume, debris, and shockwave. No announcement. |
+| 3 | Explosive Paper Airplane | `F` launches a controllable paper airplane along the crosshair. **Launch Blocked** means there is no clearance and the reward remains banked. It detonates on impact, after 20 seconds, or when triggered early with `F` or left mouse. A direct hit deals 100 damage; splash falls linearly from 100 at the blast center to zero at 5 m, requires line of sight, and excludes its owner. |
 | 6 | Security Camera Access | `F` starts 36 seconds of static enemy pings every 4 seconds. Announces **The walls have ears** when earned. |
 | 9 | Human Resource Firing | `F` grants three marks, then each `F` while aiming marks one living enemy. Each marked employee loses 50 of 100 base health as ten 5-damage ticks over 10 seconds, credited to the attacker, with zero impulse, and visibly burns with attached flames and a light for the duration. Announces **You're fired!** when earned. |
 | 12 | Active Shooter | `F` grants a semi-automatic M16 with 60 rounds, and each later `F` fires one. Each hit deals 50 damage, so two shots KO a 100-health employee; misses still spend ammo. Announces **There's an active shooter in the buildling.** when earned and **ACTIVE SHOOTER / M16 READY** on activation. Every round draws a tracer from the muzzle with a muzzle flash, light pop, and recoil kick, so fire is visible to everyone. |
@@ -90,7 +90,7 @@ During setup players can look around while seated and hold Jump to peek over the
 
 Smoke grenades fill the workstation room for five seconds. Explosive grenades cover both office floors with smoke and visible flames for five seconds, temporarily destroy the nearest eligible workstation desk within 2.4 metres, and scatter its supplies. The desk and supplies return after five seconds, waiting for a clear desk footprint if combat has started. These grenade effects do not damage employees.
 
-Face the CRT and press Interact to use its screen; Esc or controller B returns to looking around. **Slacquer** opens to a shared `#general` channel with timestamped messages, including history for arrivals partway through setup. Messages reset each round. **Powerups** sells one-round upgrades for chairs, monitors, desks and tables, plus the **Smoke Break** perk. Everyone starts with two company credits; each upgrade costs one and can be refunded until regulation. Unpurchased items use their default throw.
+Face the CRT and press Interact to use its screen; Esc or controller B returns to looking around. Hold Back (`S` by default) to lean back in the chair. **Slacquer** opens to a shared `#general` channel with timestamped messages, including history for arrivals partway through setup. Messages reset each round. **Powerups** sells one-round upgrades for chairs, monitors, and tables, plus the **Smoke Break** perk. Everyone starts with two company credits; each upgrade costs one and can be refunded until regulation. Unpurchased items use their default throw.
 
 **Personnel File** offers **Dress Code** and **Desk Décor** during Morning Brief. Players can also edit their outfit from **Appearance** on the main menu. The game saves cosmetic selections locally and shows them to other players. All prototype choices are available; cosmetics do not change collision, damage, or pickup positions.
 
@@ -108,6 +108,8 @@ On foot, aim at a car, tire, trailer wheel, beam bundle, or whole scrap heap and
 
 Apples and sandwiches are available on all four built-in maps. Press Interact to pick up food, then `F` to eat it or Attack to throw it. Healing caps at 100 HP. Respawn timers start when a serving is picked up; thrown food expires on its own timer starting at release.
 
+Coffee is served beside coffee makers. Drinking it boosts movement and firing rate by 20% for 30 seconds. A new cup refreshes the timer.
+
 | Food | Location | When eaten | Respawn | Throw damage | Throw lifetime |
 | --- | --- | --- | --- | --- | --- |
 | Sandwich | Reception counter | +75 HP | 45 s | 10 | 10 s |
@@ -118,7 +120,7 @@ Apples and sandwiches are available on all four built-in maps. Press Interact to
 | --- | --- | --- |
 | Chair | Hot Seat | Deals 30% less throw damage. A damaging chair hit pins the target in a conjured chair for half a second: no walking or jumping, aiming still works |
 | Monitor | Mini Computers | Each part deploys a CRT bot (below) instead of a projectile |
-| Table, Desk | Riot Shield | Carried upright as a shield the whole time it is held; attack does nothing and it is never thrown. Hits, shoves, and CRT-bot punches from the front are blocked, and each block knocks off one piece, so a table blocks 2 hits and a desk 5 before it breaks. Hits from behind get through. Walking is slowed to 70% and sprint is off. Place Shield (R, or right-stick click on a controller) leaves it standing exactly where it was held, as cover; a placed shield stays put, loses a piece per hit, and anyone can pick it back up. Respawning removes your placed shields and CRT bots |
+| Table | Riot Shield | Carried upright as a shield and can block two frontal hits before it breaks. Hits from behind get through. Walking is slowed to 70% and sprint is off. Place Shield (R, or right-stick click on a controller) leaves it standing as cover; anyone can pick it back up. Respawning removes your placed shields and CRT bots. |
 
 A confirmed hit draws a hitmarker and a quiet attacker-only click; lethal hits use the distinct KO marker. When a carried object absorbs an incoming hit, the defender sees a brief shield under the crosshair and hears a soft clack. Misses and fully blocked shots give the attacker no hitmarker or click.
 
@@ -176,7 +178,7 @@ Players can jump off the roof to fight on bounded grounds and walk back into the
 
 ## Authority And Network
 
-ENet direct-IP sessions use UDP 7777 by default. All eight slots are available to remote players; the dedicated server has no player of its own. Registration checks protocol **43** and times out unregistered connections after twelve seconds. A reliable initial baseline includes actor rigs, held-body IDs, component inventories, projectiles, killstreak state, active plane poses, minions, original/runtime furniture, felled trees, Segway position and rider, roof access, gunship flight, and building breaches. A server disconnect returns clients to the lobby.
+ENet direct-IP sessions use UDP 7777 by default. All eight slots are available to remote players; the dedicated server has no player of its own. Registration checks protocol **44** and times out unregistered connections after twelve seconds. A reliable initial baseline includes actor rigs, held-body IDs, component inventories, projectiles, killstreak state, active plane poses, minions, original/runtime furniture, felled trees, Segway position and rider, roof access, gunship flight, and building breaches. A server disconnect returns clients to the lobby.
 
 The server owns all rigid-body simulation, bot decisions, charge timing, holds, contacts, damage, scoring, respawns, phases, and restocks. Clients submit bounded movement/aim commands at approximately 30 Hz and reliable action requests. After the reliable join baseline, player and combat snapshots target 20 Hz on unreliable channel 3 (DEFLATE, 262144-byte decoded budget, up to 64 datagrams per frame). Data fragments are 960 bytes; frames with room include a 962-byte XOR parity datagram that can recover one lost data fragment. Authored furniture travels in independent compressed batches; clients discard stale updates per item. Losing a furniture batch no longer delays player movement.
 

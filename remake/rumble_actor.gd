@@ -51,11 +51,20 @@ var _shoes: Array[MeshInstance3D] = []
 var _soles: Array[MeshInstance3D] = []
 var is_bot: bool = false
 var is_local: bool = false
-var health: float = 100.0
+var damage_credit: Dictionary[int, float] = {}
+var health: float = 100.0:
+	set(value):
+		if value > health:
+			damage_credit.clear()
+		health = value
 var poisoned := false
 var poison_doses: Array[float] = []
 var score: int = 0
+var kills: int = 0
+var assists: int = 0
 var deaths: int = 0
+const COFFEE_SPEED := 1.2
+var coffee_until := 0.0
 var weapon_kind: String = ""
 var remaining_parts: PackedStringArray = PackedStringArray()
 var ammo: int:
@@ -72,6 +81,7 @@ var motor_enabled: bool = true
 var piloting := false
 var at_workstation := false
 const PEEK_RISE := 0.34
+const DESK_LEAN := 0.20
 var seated_pose: Array[Transform3D] = []
 var _seat_yaw := 0.0
 var desk_straw_held := false
@@ -346,18 +356,27 @@ func _wish_velocity(input: Dictionary) -> Vector3:
 	var move: Vector2 = input.get("move", Vector2.ZERO)
 	move = move.limit_length()
 	var wish := Basis(Vector3.UP, aim_yaw) * Vector3(move.x, 0, move.y)
+	var boost := coffee_speed()
 	if swimming:
-		return wish * 1.45
+		return wish * 1.45 * boost
 	if riding:
 		return wish * 12.0
 	if play_surface == "slide":
 		return Vector3(wish.x*2,0,7+wish.z)
 	if _rig.knee_slide:
-		return slide_direction * SLIDE_SPEED
+		return slide_direction * SLIDE_SPEED * boost
 	if _rig.low:
-		return wish * WALK_SPEED * 0.5
-	wish *= RUN_SPEED if bool(input.get("sprint", false)) else WALK_SPEED
+		return wish * WALK_SPEED * 0.5 * boost
+	wish *= (RUN_SPEED if bool(input.get("sprint", false)) else WALK_SPEED) * boost
 	return wish * 0.45 if grapple_target != 0 else wish
+
+
+func coffee_remaining() -> float:
+	return maxf(0.0, coffee_until - Time.get_ticks_msec() * 0.001)
+
+
+func coffee_speed() -> float:
+	return COFFEE_SPEED if coffee_remaining() > 0.0 else 1.0
 
 
 func _jump_speed() -> float:
@@ -559,7 +578,7 @@ func sit_at_workstation(chair: Vector3, yaw := 0.0) -> void:
 		seated_pose.append(body.global_transform)
 
 
-func desk_posture(rise: float, yaw: float, pitch: float, straw_held := false) -> void:
+func desk_posture(rise: float, yaw: float, pitch: float, straw_held := false, lean := 0.0) -> void:
 	desk_straw_held = straw_held
 	var facing := Basis(Vector3.UP, _seat_yaw)
 	# These frozen limb transforms already travel in the normal ragdoll snapshots.
@@ -567,6 +586,8 @@ func desk_posture(rise: float, yaw: float, pitch: float, straw_held := false) ->
 		var pose := seated_pose[i]
 		if i < 7:
 			pose.origin.y += rise
+			if i != 0:
+				pose.origin += facing.z * lean * (1.0 if i == 2 else 0.7)
 		else:
 			var standing := seated_pose[0].origin + facing * (_rig.rest[i] - _rig.rest[0]) + Vector3.UP * 0.23
 			pose = pose.interpolate_with(Transform3D(facing, standing), rise / PEEK_RISE)
@@ -616,6 +637,8 @@ func reset_at(pos: Vector3) -> void:
 	swimming = false
 	play_surface = ""
 	health = 100.0
+	damage_credit.clear()
+	coffee_until = 0.0
 	poison_doses.clear()
 	poisoned = false
 	motor_enabled = true

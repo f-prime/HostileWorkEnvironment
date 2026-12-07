@@ -61,7 +61,7 @@ func grant_kills(player, victim, count: int) -> void:
 			6: check(notices.contains("The walls have ears"), "six kills announce camera access")
 			9: check(notices.contains("You're fired!"), "nine kills announce HR firing")
 			12: check(notices.contains("There's an active shooter in the buildling."), "twelve kills announce the active shooter")
-	check(player.score == count, "each KO awards one point")
+	check(player.score == count * 100 and player.kills == count, "each KO awards 100 points and one kill")
 
 
 func aim_at(player, target) -> void:
@@ -147,9 +147,33 @@ func check_stack(player, victim) -> void:
 	check(game.local_radar_pings.size() >= 1, "camera access still produces radar pings")
 
 	game.ui._clear_notices()
+	game.set_physics_process(false)
+	var blocker := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	collision.shape = BoxShape3D.new()
+	collision.shape.size = Vector3.ONE * 0.28
+	blocker.add_child(collision)
+	var launch_eye := Vector3(0, 50, 0)
+	player.aim_yaw = -0.6
+	player.aim_pitch = 0.32
+	var launch_aim: Vector3 = player.get_aim_direction()
+	blocker.position = launch_eye + launch_aim * 0.7
+	game.add_child(blocker)
+	await physics_frame
+	player.camera.global_position = launch_eye
+	game.perform_action(1, "killstreak", {})
+	check(not game.planes.has(1) and state.available == [3], "blocked launch keeps the airplane reward banked")
+	check(game.ui._banner.visible and game.ui._banner_text.text == "Launch Blocked", "the local HUD shows the exact blocked-launch banner")
+	blocker.free()
+	await physics_frame
+	player.camera.global_position = launch_eye
 	game.perform_action(1, "killstreak", {})
 	state = game.killstreaks[1]
 	check(game.planes.has(1), "F launches the three-kill paper plane last")
+	if game.planes.has(1):
+		var plane = game.planes[1]
+		check(plane.position.is_equal_approx(launch_eye + launch_aim * 0.8)
+			and is_equal_approx(plane.aim_pitch, player.aim_pitch), "clear launch follows the crosshair's yaw and pitch")
 	check(state.available.is_empty(), "the banked stack is empty")
 	check(not notices_text().contains("PAPER") and not notices_text().contains("AIRSTRIKE"), "three-kill activation stays silent")
 	game._update_local_ui(0.016)

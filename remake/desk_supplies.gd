@@ -41,11 +41,16 @@ var keyboard: RumblePickup
 var chair: Vector3
 var rise := 0.0
 var want_peek := false
+var want_lean := false
+var lean := 0.0
 var yaw := 0.0
 var pitch := -0.12
 var impacts := 0
 var last_impact := Vector3.ZERO
-var last_posture := Vector3.INF
+var last_posture := Vector4(INF, INF, INF, INF)
+const FLIGHT_BLEND_SECONDS := 0.05
+var _flight_paths: Dictionary = {}
+var _flight_blend := 1.0
 var wreck_left := 0.0
 var owner_actor: RumbleActor
 var straw_color := 0
@@ -77,7 +82,7 @@ func build(key: RumblePickup, seat: Vector3, employee: RumbleActor, color_index:
 	_keyboard_home = key.get_meta("home_pose", Transform3D(Basis.IDENTITY, key.home_position))
 	yaw = _keyboard_home.basis.get_euler().y
 	var keyboard_bottom := Catalog.assembly_bounds("keyboard", Catalog.component_ids("keyboard")).position.y
-	_build_desk_trim(_keyboard_home.translated_local(Vector3.UP * keyboard_bottom))
+	_build_desk_trim(_keyboard_home.translated_local(Vector3.UP * keyboard_bottom), owner_actor.nickname, owner_actor.personnel)
 	# The keyboard's authored base rests on the desktop. Center the straw
 	# over the same surface, then back up to the mesh's open end.
 	var straw_center: Vector3 = OFFSETS[STRAW] + Vector3.UP * (keyboard_bottom + STRAW_RADIUS)
@@ -123,13 +128,26 @@ func build(key: RumblePickup, seat: Vector3, employee: RumbleActor, color_index:
 	pellet.hide()
 
 
-func _build_desk_trim(surface: Transform3D) -> void:
+func build_decor_preview(nickname: String, choices: PackedByteArray) -> void:
+	add_child(Catalog.make_model("desk"))
+	var top := Catalog.assembly_bounds("desk", Catalog.component_ids("desk")).end.y
+	var monitor := Catalog.make_model("monitor")
+	add_child(monitor)
+	monitor.position = Vector3(0, top, -0.24)
+	monitor.rotation.y = PI
+	var key := Catalog.make_model("keyboard")
+	add_child(key)
+	key.position = Vector3(0, top, 0.20)
+	_build_desk_trim(Transform3D(Basis.IDENTITY, Vector3(0, top, 0.25)), nickname, choices)
+
+
+func _build_desk_trim(surface: Transform3D, nickname: String, choices: PackedByteArray) -> void:
 	_desk_trim = Node3D.new()
 	add_child(_desk_trim)
 	_desk_trim.global_transform = surface
 	_finish = _box(_desk_trim, Vector3(1.49, 0.002, 0.745), Vector3(0, 0.002, -0.25), Personnel.FINISHES[0])
 	_plate = _box(_desk_trim, Vector3(0.20, 0.046, 0.045), Vector3(0.59, 0.025, 0.073), Color("af8856"))
-	_plate_text = _desk_label(_plate, owner_actor.nickname.left(18), Vector3(0, 0, 0.024), 0.00135, Color.WHITE)
+	_plate_text = _desk_label(_plate, nickname.left(18), Vector3(0, 0, 0.024), 0.00135, Color.WHITE)
 	var clock := _box(_desk_trim, Vector3(0.22, 0.112, 0.09), Vector3(-0.61, 0.056, 0.045), Color("333136"))
 	_desk_label(clock, "MORNING BRIEF", Vector3(0, 0.035, 0.046), 0.00145, Color("ddcdb2"))
 	_clock = _desk_label(clock, "00:45", Vector3(0, -0.010, 0.047), 0.0037, Color("ffb774"))
@@ -145,7 +163,7 @@ func _build_desk_trim(surface: Transform3D) -> void:
 		leaf.rotation.z = side * -0.43
 	_box(_accessories[1], Vector3(0.067, 0.075, 0.067), Vector3.UP * 0.0375, Color("d1a278"))
 	_box(_accessories[1], Vector3(0.030, 0.035, 0.018), Vector3(0.043, 0.044, 0), Color("d1a278"))
-	update_desk(45.0, owner_actor.personnel)
+	update_desk(45.0, choices)
 
 
 func _desk_label(parent: Node3D, text: String, at: Vector3, pixel_size: float, tint: Color) -> Label3D:
@@ -202,6 +220,8 @@ func _rest(i: int) -> void:
 	if i == 0:
 		items[i].hide()
 		keyboard.visible = keyboard.available
+	_flight_paths.erase(i)
+	items[i].reset_physics_interpolation()
 
 
 func rest_position(index: int) -> Vector3:
@@ -229,7 +249,13 @@ func _set_straw_color(index: int) -> void:
 	_straw_material.set_shader_parameter("stripe_color", STRAW_COLORS[index])
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _flight_blend < 1.0:
+		_flight_blend = minf(1.0, _flight_blend + delta / FLIGHT_BLEND_SECONDS)
+		for i: int in _flight_paths:
+			var path: Array = _flight_paths[i]
+			var source: Transform3D = path[0]
+			items[i].global_transform = source.interpolate_with(path[1], _flight_blend)
 	if not items.is_empty() and modes[STRAW] == IN_HAND and is_instance_valid(owner_actor):
 		# Follow the rendered head, including interpolation on observers.
 		items[STRAW].global_transform = owner_actor.desk_straw_pose(true)
@@ -262,7 +288,7 @@ func target(origin: Vector3, direction: Vector3) -> int:
 
 
 func eye() -> Vector3:
-	return chair + Vector3.UP * (1.30 + rise)
+	return chair + Vector3.UP * (1.30 + rise) + _keyboard_home.basis.z * lean
 
 
 func aim() -> Basis:
@@ -282,6 +308,7 @@ func grab(i: int) -> void:
 		keyboard.hide()
 	items[i].show()
 	_hold(i)
+	items[i].reset_physics_interpolation()
 
 
 func _hold(i: int) -> void:
@@ -309,7 +336,7 @@ func _shoot_spitball(employees: Dictionary) -> void:
 	if pellet_left > 0.0 or _pellet_cooldown > 0.0:
 		return
 	_pellet_cooldown = PELLET_FIRE_INTERVAL
-	owner_actor.desk_posture(rise, yaw, pitch, true)
+	owner_actor.desk_posture(rise, yaw, pitch, true, lean)
 	_hold(STRAW)
 	var muzzle := items[STRAW].to_global(Vector3.FORWARD * STRAW_LENGTH)
 	var hit := _flight_contact(items[STRAW].global_position, muzzle, employees, true)
@@ -352,10 +379,11 @@ func scatter(at: Vector3) -> void:
 func step(delta: float, employee: RumbleActor, employees: Dictionary) -> void:
 	wreck_left = maxf(0.0, wreck_left - delta)
 	rise = move_toward(rise, RumbleActor.PEEK_RISE if want_peek else 0.0, delta * 1.7)
-	var posture := Vector3(rise, yaw, pitch)
+	lean = move_toward(lean, RumbleActor.DESK_LEAN if want_lean else 0.0, delta * 0.9)
+	var posture := Vector4(rise, yaw, pitch, lean)
 	var straw_held := modes[STRAW] == IN_HAND
 	if posture != last_posture or straw_held != employee.desk_straw_held:
-		employee.desk_posture(rise, yaw, pitch, straw_held)
+		employee.desk_posture(rise, yaw, pitch, straw_held, lean)
 		last_posture = posture
 	_step_pellet(delta, employees)
 	for i in items.size():
@@ -507,13 +535,21 @@ func apply(data: Array, fresh: bool) -> void:
 		else:
 			_add_stuck_pellet(stuck_points[i])
 	var active := []
+	_flight_paths.clear()
+	_flight_blend = 0.0
 	for entry: Array in data[0]:
 		var i := int(entry[0])
 		active.append(i)
+		var previous_mode := modes[i]
 		modes[i] = entry[1]
 		# An equipped straw is attached to the locally rendered head. A snapshot
 		# may arrive between render updates with a newer authoritative head pose.
-		items[i].global_transform = owner_actor.desk_straw_pose(true) if i == STRAW and modes[i] == IN_HAND else entry[2]
+		items[i].physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		var pose: Transform3D = owner_actor.desk_straw_pose(true) if i == STRAW and modes[i] == IN_HAND else entry[2]
+		if not fresh and previous_mode != ON_DESK and modes[i] in [IN_FLIGHT, SCATTERED] and entry[3]:
+			_flight_paths[i] = [items[i].global_transform, pose]
+		else:
+			items[i].global_transform = pose
 		items[i].visible = entry[3]
 		if i == STRAW:
 			_straw_mesh.visible = modes[i] != IN_HAND or not owner_actor.is_local

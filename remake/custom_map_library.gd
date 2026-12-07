@@ -12,7 +12,7 @@ const DEFAULT_WORKSTATION_ROWS := 2
 const DEFAULT_WORKSTATION_COLUMNS := 4
 const EXCLUDED_KINDS := [
 	"helicopter_key", "cuck_chair", "helicopter_wreck", "rpg", "chainsaw",
-	"felled_tree", "leaf_blower", "smoke_grenade", "explosive_grenade", "keycap", "vape_pen",
+	"felled_tree", "leaf_blower", "smoke_grenade", "explosive_grenade", "keycap", "vape_pen", "coffee",
 ]
 
 

@@ -17,6 +17,8 @@ var looking_ahead := true
 const DeskSupplies = preload("res://remake/desk_supplies.gd")
 var kit: DeskSupplies
 var rise := 0.0
+var lean := 0.0
+var _seat_back := Vector3.BACK
 var reticle: Label
 var straw_view: Node3D
 var _view_kit: DeskSupplies
@@ -53,6 +55,9 @@ func start(employee: RumbleActor, chair: Vector3, monitor: RumblePickup) -> void
 	screen.show()
 	looking_ahead = true
 	rise = 0.0
+	lean = 0.0
+	var monitor_home: Transform3D = monitor.get_meta("home_pose", monitor.global_transform)
+	_seat_back = -monitor_home.basis.z
 	eye.global_position = chair_eye
 	eye.look_at(screen.global_position)
 	yaw = eye.rotation.y
@@ -95,6 +100,7 @@ func update_eye(delta: float) -> void:
 		set_focus(false)
 		return
 	rise = move_toward(rise, RumbleActor.PEEK_RISE if peeking() else 0.0, delta * 1.7)
+	lean = move_toward(lean, RumbleActor.DESK_LEAN if leaning() else 0.0, delta * 0.9)
 	reticle.visible = not focused and not menu.is_open
 	if focused:
 		var face := screen.global_transform
@@ -111,7 +117,7 @@ func update_eye(delta: float) -> void:
 					yaw -= look.x * delta * 2.8
 					pitch = clampf(pitch - look.y * delta * 2.3, -1.4, 1.4)
 		eye.fov = actor.camera.fov
-		eye.global_position = chair_eye + Vector3.UP * rise
+		eye.global_position = chair_eye + Vector3.UP * rise + _seat_back * lean
 		if peeking():
 			looking_ahead = false
 		if looking_ahead:
@@ -122,7 +128,7 @@ func update_eye(delta: float) -> void:
 			eye.rotation = Vector3(pitch, yaw, 0)
 	var forward := -eye.global_basis.z
 	var aligned := screen.is_visible_in_tree() and forward.dot(eye.global_position.direction_to(screen.global_position)) > 0.95
-	var hint := "%s   •   Hold to peek" % ui._binding("jump", "Space")
+	var hint := "%s  Peek   •   %s  Lean back" % [ui._binding("jump", "Space"), ui._binding("move_back", "S")]
 	_update_straw_view()
 	if is_instance_valid(kit):
 		var index := kit.target(eye.global_position, forward)
@@ -157,6 +163,10 @@ func _update_straw_view() -> void:
 
 func peeking() -> bool:
 	return not focused and not menu.is_open and (Input.is_action_pressed("jump") or (touch and touch.held("jump")))
+
+
+func leaning() -> bool:
+	return not focused and not menu.is_open and Input.is_action_pressed("move_back")
 
 
 func screen_pixel(mouse: Vector2) -> Vector2:

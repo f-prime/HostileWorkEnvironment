@@ -96,7 +96,7 @@ func run() -> void:
 		check(focus.hp == state[4],"Boss damage survives snapshot")
 		game._hit_focus_boss(focus.boss_body,1,300)
 		game._hit_focus_boss(focus.boss_body,1,300)
-		check(actor.score == points+3 and not focus.subjects[scene].visible and not focus.boss_body.collision_layer,"Boss KO removes hazard and awards exactly three kills")
+		check(actor.score == points + 300 and not focus.subjects[scene].visible and not focus.boss_body.collision_layer,"Boss KO removes hazard and awards 300 points")
 		game._focus_supplies(true)
 	focus.apply([focus.TANK,27.0,Vector3(1,-0.35,2),0.5,300.0])
 	check(focus.water.visible and focus.tile_height(0) < -1.5,"Tank floods sunken floor")

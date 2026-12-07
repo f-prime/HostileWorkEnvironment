@@ -58,6 +58,10 @@ var _room: Label
 var _health: Label
 var _health_bar: ProgressBar
 var _poison_fill := StyleBoxFlat.new()
+var _health_fill := StyleBoxFlat.new()
+var _banner: PanelContainer
+var _banner_text: Label
+var _banner_left := 0.0
 var _status: Label
 var _weapon: Label
 var _next_part: Label
@@ -520,6 +524,8 @@ func _build_lobby() -> void:
 	_connect_buttons.append(_button(column, "Settings", func() -> void: settings_requested.emit()))
 	_connect_buttons.append(_button(column, "Map Editor", func() -> void: map_editor_requested.emit()))
 	_connect_buttons.append(_button(column, "Appearance", _open_lobby_personnel))
+	var exit_game := _button(column, "Exit Game", func() -> void: get_tree().quit())
+	exit_game.visible = not OS.has_feature("web")
 	var identity := _box(column, true)
 	_label(identity, "Playing as", 14, PAPER)
 	name_input = LineEdit.new()
@@ -539,7 +545,7 @@ func _build_lobby() -> void:
 	var idle := _style(Color.TRANSPARENT, INK, 0)
 	var selected := _style(Color("48373a"), Color("e3a482"), 0)
 	selected.border_width_left = 3
-	for button: Button in _connect_buttons + [_cancel]:
+	for button: Button in _connect_buttons + [exit_game, _cancel]:
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.add_theme_font_size_override("font_size", 24)
 		for state in ["normal", "disabled"]:
@@ -743,7 +749,12 @@ func _build_hud() -> void:
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_health_bar = _bar(personnel_column, 100)
+	var health_track := StyleBoxFlat.new()
+	health_track.bg_color = INK
+	_health_fill.bg_color = ORANGE
 	_poison_fill.bg_color = Color("65ad44")
+	_health_bar.add_theme_stylebox_override("background", health_track)
+	_health_bar.add_theme_stylebox_override("fill", _health_fill)
 	_status_strip = _label(personnel_column, "", 11, PAPER)
 	_status_strip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var equipment := _panel(_hud)
@@ -777,6 +788,12 @@ func _build_hud() -> void:
 	_prompt.add_theme_constant_override("shadow_offset_y", 2)
 	_place(_prompt, Vector2(0.5, 0.5), Vector2(0.5, 0.5), Vector4(-220, 102, 220, 148))
 	_event = _wrap(_label(_hud, "", 22, PAPER))
+	_banner = _panel(_hud)
+	_banner.add_theme_stylebox_override("panel", _style(Color(0.12, 0.22, 0.24, 0.94), ORANGE, 1))
+	_banner_text = _label(_banner, "", 26, PAPER)
+	_banner_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_banner.hide()
 	_event.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_event.max_lines_visible = 2
 	_event.add_theme_stylebox_override("normal", _style(INK, INK, 0))
@@ -1144,7 +1161,7 @@ func _table(parent: Node) -> VBoxContainer:
 	# Header and body share the scrollbar gutter, keeping numeric columns aligned.
 	var content := _box(scroll)
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_table_row(content, ["#", "EMPLOYEE", "SCORE", "DEATHS"], true)
+	_table_row(content, ["#", "EMPLOYEE", "POINTS", "KOs", "ASSISTS", "DEATHS"], true)
 	var rows := VBoxContainer.new()
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1163,7 +1180,7 @@ func _table_row(parent: Node, values: Array, heading: bool = false, winner: bool
 		if index == 1:
 			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		else:
-			cell.custom_minimum_size.x = 24 if index == 0 else 76
+			cell.custom_minimum_size.x = 24 if index == 0 else (68 if index == 2 else 56)
 			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if index == 0 else HORIZONTAL_ALIGNMENT_RIGHT
 
 
@@ -1171,7 +1188,8 @@ func _ordered_entries(entries: Array) -> Array[Dictionary]:
 	var ordered: Array[Dictionary] = []
 	for entry: Variant in entries:
 		if entry is Dictionary:
-			ordered.append({"name": str(entry.get("name", "Employee")), "score": int(entry.get("score", 0)), "deaths": int(entry.get("deaths", 0))})
+			ordered.append({"name": str(entry.get("name", "Employee")), "score": int(entry.get("score", 0)),
+				"kills": int(entry.get("kills", 0)), "assists": int(entry.get("assists", 0)), "deaths": int(entry.get("deaths", 0))})
 	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.score != b.score:
 			return a.score > b.score
@@ -1189,7 +1207,7 @@ func _fill_rows(rows: VBoxContainer, entries: Array[Dictionary]) -> void:
 		_label(rows, "No employee records filed yet.", 16, MUTED)
 	for index: int in range(entries.size()):
 		var entry := entries[index]
-		_table_row(rows, [index + 1, entry.name, entry.score, entry.deaths], false, index == 0)
+		_table_row(rows, [index + 1, entry.name, entry.score, entry.kills, entry.assists, entry.deaths], false, index == 0)
 
 
 func _resize() -> void:
@@ -1199,7 +1217,7 @@ func _resize() -> void:
 	var inset := 22.0 if compact else 38.0
 	_place(_title_back, Vector2.ZERO, Vector2(0,1), Vector4(0,0,width,0))
 	_title.custom_minimum_size.y = (width-2*inset)*0.32
-	_place(_lobby_sheet, Vector2(0,0.5), Vector2(0,0.5), Vector4(inset,-(width*0.16+87),width-inset,0))
+	_place(_lobby_sheet, Vector2(0,0.5), Vector2(0,0.5), Vector4(inset,-(width*0.16+110),width-inset,0))
 	var report_width := minf(700, viewport_size.x - 48)
 	var report_height := minf(510, viewport_size.y - 48)
 	for report: PanelContainer in [_results, _scoreboard]:
@@ -1212,6 +1230,7 @@ func _resize() -> void:
 	# Keep notifications outside the map and central event ribbon at 800px as well.
 	_place(_feed, Vector2(1, 0), Vector2(1, 0), Vector4(-250 if compact else -278, 184 if compact else 224, -24, 184 if compact else 224))
 	_place(_event, Vector2(0.5, 0), Vector2(0.5, 0), Vector4(-150 if compact else -235, 118, 150 if compact else 235, 180))
+	_place(_banner, Vector2(0, 0.35), Vector2(1, 0.35), Vector4(0, -21, 0, 21))
 	# The compact prompt stays in the gap between the two bottom cards.
 	_place(_prompt, Vector2(0.5, 0.5), Vector2(0.5, 0.5), Vector4(-108 if compact else -220, 86 if compact else 102, 96 if compact else 220, 148))
 	_prompt.max_lines_visible = 3 if compact else 2
@@ -1296,21 +1315,20 @@ func update_hud(state: Dictionary) -> void:
 		_phase.text = "MORNING BRIEF"
 	_phase.visible = _phase.text not in ["RUNNING", "ON THE CLOCK"]
 	_room.text = str(state.get("room", "OFFICE FLOOR")).to_upper()
-	_health.text = str(int(health))
+	_health.text = ("%.1f" % clampf(health, 0.0, health_max)).trim_suffix(".0")
 	_health_bar.max_value = health_max
 	_health_bar.value = health
 	var poisoned := alive and not piloting and bool(state.get("poisoned", false))
-	if poisoned and not _health_bar.has_theme_stylebox_override("fill"):
-		_health_bar.add_theme_stylebox_override("fill", _poison_fill)
-	elif not poisoned and _health_bar.has_theme_stylebox_override("fill"):
-		_health_bar.remove_theme_stylebox_override("fill")
+	var fill := _poison_fill if poisoned else _health_fill
+	if _health_bar.get_theme_stylebox("fill") != fill:
+		_health_bar.add_theme_stylebox_override("fill", fill)
 	_status.text = "OFFLINE" if not alive else ("POISONED" if poisoned else ("PROTECTED" if protected else ("CRITICAL" if health <= 25 else "ACTIVE")))
 	if piloting:
 		_status.text = "HELICOPTER"
 	_status.visible = _status.text != "ACTIVE"
 	_diagram.update_parts(state.get("kind", ""), state.get("parts", PackedStringArray()))
 	_diagram.visible = not _diagram.kind.is_empty()
-	_weapon.text = str(state.get("weapon", "Bare hands")).capitalize()
+	_weapon.text = str(state.get("weapon", "Bare hands"))
 	var parts := maxi(0, int(state.get("ammo", 0)))
 	var next_part := str(state.get("next_part", "")).strip_edges()
 	_next_part.text = "Next: " + next_part if parts > 0 else ""
@@ -1325,7 +1343,10 @@ func update_hud(state: Dictionary) -> void:
 	if not available.is_empty():
 		status.append("KILLSTREAK %s READY / %s" % [str(available[available.size() - 1]), _binding("shove", "F")])
 	if bool(streak.get("plane_active", false)):
-		status.append("AIRSTRIKE %02d SECONDS" % ceili(float(streak.get("plane_remaining", 0.0))))
+		status.append("EXPLOSIVE PAPER AIRPLANE %02ds" % ceili(float(streak.get("plane_remaining", 0.0))))
+	var coffee := float(state.get("coffee_remaining", 0.0))
+	if coffee > 0.0:
+		status.append("COFFEE BOOST %02ds" % ceili(coffee))
 	if int(streak.get("rifle_ammo", 0)) > 0:
 		status.append("M16 ROUNDS %d" % int(streak.rifle_ammo))
 	if int(streak.get("hr_targets", 0)) > 0:
@@ -1562,10 +1583,22 @@ func _clear_notices() -> void:
 		_feed.remove_child(notice.node)
 		notice.node.queue_free()
 	_notices.clear()
+	_banner_left = 0.0
+	_banner.hide()
 	set_process(false)
 
 
+func show_banner(text: String) -> void:
+	_banner_text.text = text
+	_banner_left = 1.6
+	_banner.show()
+	set_process(true)
+
+
 func _process(delta: float) -> void:
+	if _banner_left > 0.0:
+		_banner_left = maxf(0.0, _banner_left - delta)
+		_banner.visible = _banner_left > 0.0
 	for index: int in range(_notices.size() - 1, -1, -1):
 		_notices[index].remaining -= delta
 		if _notices[index].remaining <= 0.0:
@@ -1573,5 +1606,5 @@ func _process(delta: float) -> void:
 			_feed.remove_child(notice.node)
 			notice.node.queue_free()
 			_notices.remove_at(index)
-	if _notices.is_empty():
+	if _notices.is_empty() and _banner_left <= 0.0:
 		set_process(false)

@@ -50,6 +50,8 @@ func run() -> void:
 		await process_frame
 	var game = Game.instantiate()
 	root.add_child(game)
+	game.music = null
+	game.audio.playback_enabled = false
 	await physics_frame
 	await physics_frame
 	game.ui._open_lobby_personnel()
@@ -81,6 +83,19 @@ func run() -> void:
 		"the smoke grenade is clear of the clock")
 	game.ui._show_workstation_app("personnel")
 	check(game.ui._personnel_editor._preview != null, "the CRT Personnel File has its own preview")
+	var editor = game.ui._personnel_editor
+	editor._section(true)
+	check(is_instance_valid(editor._desk_preview) and editor._desk_preview.visible and not editor._preview.visible,
+		"Desk Décor replaces the worker with a desk preview")
+	var decor := Personnel.clean(null)
+	decor[9] = 1
+	decor[10] = 1
+	decor[11] = 2
+	editor.set_choices(decor)
+	check(editor._desk_preview._finish.visible and editor._desk_preview._plate.visible and editor._desk_preview._accessories[1].visible,
+		"Desk Décor previews the selected finish, nameplate, and accessory")
+	editor._section(false)
+	check(editor._preview.visible and not editor._desk_preview.visible, "Dress Code returns to the worker")
 	game.ui._show_workstation_app("vote")
 	check(game.ui._vote_buttons["stay"].visible and not game.ui._vote_buttons["office"].visible,
 		"Stay Here is the single vote tile for the current map")
@@ -141,7 +156,7 @@ func run() -> void:
 				expected_kinds.append(str(entry.kind))
 	var built_kinds: PackedStringArray = []
 	for spawn: Dictionary in game.arena.pickup_spawns:
-		if spawn.kind not in ["ceiling_light", "apple", "sandwich"]:
+		if spawn.kind not in ["ceiling_light", "apple", "sandwich", "coffee_machine", "coffee"]:
 			built_kinds.append(str(spawn.kind))
 	check(built_kinds == expected_kinds,
 		"the multiplayer Atrium builds the bundled fixtures and pickup order")

@@ -226,4 +226,27 @@ func _run() -> void:
 	var key_icon: TextureRect = game.ui._notices.back().node.get_child(0).get_child(1)
 	check(key_icon.get_child(0).has_node("KeyboardModel"), "a keycap KO uses a keyboard icon")
 
+	check_scoring(actor, victim)
 	await finish()
+
+
+func check_scoring(killer: RumbleActor, victim: RumbleActor) -> void:
+	var helper: RumbleActor = game.actors[-2]
+	var other: RumbleActor = game.actors[-3]
+	victim.reset_at(Vector3(0, 50, -6))
+	game._damage(victim, helper.actor_id, 45.0, Vector3.ZERO, "chair")
+	victim.health += 10.0
+	game._damage(victim, helper.actor_id, 20.0, Vector3.ZERO, "chair")
+	game._damage(victim, other.actor_id, 40.0, Vector3.ZERO, "chair")
+	var points := killer.score
+	var kills := killer.kills
+	game._damage(victim, killer.actor_id, 500.0, Vector3.ZERO, "chair")
+	check(killer.score == points + 100 and killer.kills == kills + 1, "a player KO awards 100 points and one kill")
+	check(helper.score == 0 and helper.assists == 0, "healing erases earlier assist credit")
+	check(other.score == 25 and other.assists == 1 and other.kills == 0, "40 damage earns one assist and 25 points")
+	check(victim.damage_credit.is_empty() and game.standings()[0].id == killer.actor_id, "a KO clears the ledger and placement is by points")
+	game.ui.update_hud({"health": 37.5, "health_max": 100, "weapon": Catalog.display_name("water_cooler")})
+	check(game.ui._health.text == "37.5" and is_equal_approx(game.ui._health_bar.ratio, 0.375)
+		and game.ui._health_bar.get_theme_stylebox("fill").get_minimum_size() == Vector2.ZERO,
+		"health fill is proportional and agrees with the fractional label")
+	check(game.ui._weapon.text == "Water Cooler", "held props use their catalog display names")

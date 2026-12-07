@@ -215,6 +215,9 @@ func _build_custom_map() -> void:
 		var fixture_position: Vector3 = fixture.position
 		if fixture.kind == "spawn":
 			spawn_points.append(to_global(fixture_position))
+		elif fixture.kind == "coffee_machine":
+			var yaw := float(fixture.yaw)
+			_coffee_serving(fixture_position, yaw, -1)
 		else:
 			_pickup(str(fixture.kind), fixture_position, float(fixture.yaw))
 	for site: Dictionary in CustomMapLibrary.default_workstation_sites(width, depth):
@@ -535,6 +538,7 @@ func _build_annex() -> void:
 	var structure: Array = annex_architecture() if annex_structure == null else annex_structure
 	var stairs := annex_stairs(structure)
 	var legacy := annex_is_legacy_structure(structure)
+	var parapet_footprints: Array[Rect2] = []
 	for piece: Dictionary in structure:
 		match piece.kind:
 			"door":
@@ -542,11 +546,10 @@ func _build_annex() -> void:
 					Vector3(piece.size.x, ATRIUM_DOOR_THICKNESS, piece.size.z), ANNEX_STEEL)
 			"rail":
 				_box(piece.position, piece.size, ANNEX_STEEL, true)
-			"wall", "parapet":
+			"wall":
 				_box(piece.position, piece.size, ANNEX_STONE, true)
-				if piece.kind == "parapet":
-					_box(piece.position + Vector3.UP * (piece.size.y * 0.5 - 0.025),
-						Vector3(piece.size.x + 0.03, 0.05, piece.size.z + 0.03), ANNEX_STEEL)
+			"parapet":
+				_build_annex_parapet(piece.position, piece.size, parapet_footprints)
 			"gallery", "office roof":
 				_box(piece.position, piece.size, FLOOR, true)
 			"stair":
@@ -593,8 +596,38 @@ func _build_annex() -> void:
 					_pickup("apple", at + Vector3.RIGHT * 0.35, 0.0, table)
 				elif at in [Vector3(16.95, 0, 13.5), Vector3(-5, 3.6, -12)]:
 					_pickup("sandwich", at + Vector3.RIGHT * 0.35, 0.0, table)
+				elif at == Vector3(19.05, 0, 13.5):
+					_coffee_station(at, yaw, table)
 			_:
 				_pickup(entry.kind, at, yaw)
+
+
+func _build_annex_parapet(at: Vector3, size: Vector3, occupied: Array[Rect2]) -> void:
+	_box(at, size, Color.TRANSPARENT, true).set_meta("annex_parapet", true)
+	var footprint := Rect2(Vector2(at.x, at.z) - Vector2(size.x, size.z) * 0.5, Vector2(size.x, size.z))
+	var sections: Array[Rect2] = [footprint]
+	# Partition overlapping corner runs. The cap replaces the top 5 cm of stone.
+	for previous in occupied:
+		var remaining: Array[Rect2] = []
+		for section in sections:
+			var overlap := section.intersection(previous)
+			if not overlap.has_area():
+				remaining.append(section)
+				continue
+			for cut: Rect2 in [
+				Rect2(section.position, Vector2(overlap.position.x - section.position.x, section.size.y)),
+				Rect2(Vector2(overlap.end.x, section.position.y), Vector2(section.end.x - overlap.end.x, section.size.y)),
+				Rect2(Vector2(overlap.position.x, section.position.y), Vector2(overlap.size.x, overlap.position.y - section.position.y)),
+				Rect2(Vector2(overlap.position.x, overlap.end.y), Vector2(overlap.size.x, section.end.y - overlap.end.y)),
+			]:
+				if cut.size.x > 0.0001 and cut.size.y > 0.0001:
+					remaining.append(cut)
+		sections = remaining
+	occupied.append(footprint)
+	for section in sections:
+		var center := section.get_center()
+		_box(Vector3(center.x, at.y - 0.025, center.y), Vector3(section.size.x, size.y - 0.05, section.size.y), ANNEX_STONE)
+		_box(Vector3(center.x, at.y + size.y * 0.5 - 0.025, center.y), Vector3(section.size.x, 0.05, section.size.y), ANNEX_STEEL)
 
 
 func _build_annex_skylight() -> void:
@@ -684,7 +717,7 @@ func _fixture(kind: String, feet: Vector3, yaw := 0.0) -> int:
 	return id
 
 
-func _box(at: Vector3, size: Vector3, color: Color, solid: bool = false, tilt: float = 0.0, yaw: float = 0.0) -> void:
+func _box(at: Vector3, size: Vector3, color: Color, solid: bool = false, tilt: float = 0.0, yaw: float = 0.0) -> StaticBody3D:
 	var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt)
 	if _fixture_art:
 		var detail := MeshInstance3D.new()
@@ -698,13 +731,13 @@ func _box(at: Vector3, size: Vector3, color: Color, solid: bool = false, tilt: f
 		detail.material_override = _fixture_materials[color]
 		detail.position = at
 		_fixture_art.add_child(detail)
-		return
+		return null
 	if color == TILE_FLOOR and not solid and size.y < 0.05:
 		_tile_overlays.append(AABB(at - size * 0.5, size).grow(0.06))
 	if not floor_panels.is_empty() and not solid and size.y < 0.05 \
 			and is_zero_approx(tilt) and is_zero_approx(yaw) and absf(at.y - SECOND_FLOOR_Y) < 0.05:
 		_floor_panel_overlay(at, size, color)
-		return
+		return null
 	if color.a > 0.0:
 		if not _batches.has(color):
 			_batches[color] = []
@@ -731,6 +764,8 @@ func _box(at: Vector3, size: Vector3, color: Color, solid: bool = false, tilt: f
 		collision.shape = shape
 		body.add_child(collision)
 		add_child(body)
+		return body
+	return null
 
 
 func impact_surface(collider: Object, at: Vector3, normal: Vector3) -> String:
@@ -1436,6 +1471,9 @@ func _pickup(kind: String, at: Vector3, yaw: float = 0.0, support_id: int = -1, 
 	feet.y -= local_bounds.position.y
 	if support_id >= 0:
 		feet.y = _furnishing_bounds[support_id].end.y - local_bounds.position.y
+	if kind == "coffee":
+		# Leave room for the restock shape query's margin; the cup settles onto the surface.
+		feet.y += 0.04
 	pickup_spawns.append({"kind": kind, "position": feet, "yaw": world_yaw, "support_id": support_id})
 	var shape_node: CollisionShape3D = Catalog.make_pickup_shape(kind)
 	var size: Vector3 = (shape_node.shape as BoxShape3D).size
@@ -1448,6 +1486,19 @@ func _pickup(kind: String, at: Vector3, yaw: float = 0.0, support_id: int = -1, 
 	# appliances so initial routes are valid with every actual prop instantiated.
 	_navigation_bounds.append(AABB(bounds.position - Vector3(ACTOR_RADIUS, ACTOR_HEIGHT, ACTOR_RADIUS), bounds.size + Vector3(ACTOR_RADIUS * 2, ACTOR_HEIGHT, ACTOR_RADIUS * 2)))
 	return id
+
+
+func _coffee_station(at: Vector3, yaw := 0.0, support := -1) -> void:
+	if support < 0:
+		support = _pickup("cafe_counter", at, yaw)
+	_coffee_serving(at, yaw, support)
+
+
+func _coffee_serving(at: Vector3, yaw: float, support: int) -> void:
+	var maker := _pickup("coffee_machine", at, yaw, support)
+	var beside := Vector3(0.50, 0.0, 0.15).rotated(Vector3.UP, yaw)
+	var cup := _pickup("coffee", at + beside, yaw, support)
+	pickup_spawns[cup]["coffee_maker"] = maker
 
 
 func _accounts_bay(x: float) -> void:
@@ -1557,7 +1608,10 @@ func _build_department_floor(y: float, level: int) -> void:
 	for bay in 3:
 		var at := Vector3(-22 + bay*3, y, 17)
 		var base := _pickup("cafe_counter", at)
-		_pickup(["coffee_machine","microwave","dispenser"][bay], at, 0, base)
+		if bay == 0:
+			_coffee_station(at, 0.0, base)
+		else:
+			_pickup("microwave" if bay == 1 else "dispenser", at, 0, base)
 	_pickup("fridge", Vector3(-24, y, 17))
 	_pickup("sink", Vector3(-24, y, 14.3), -PI * 0.5)
 	_pickup("bin", Vector3(-14.3, y, 15.5))

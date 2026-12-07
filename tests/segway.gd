@@ -42,7 +42,7 @@ func run() -> void:
 	target.health = 1
 	target.set_pose(actor.position + Vector3.FORWARD * 0.85, 0, 0)
 	ride.step(game)
-	check(target.health == 0 and actor.score == 1, "Fresh collision credits knockout")
+	check(target.health == 0 and actor.score == 100, "Fresh collision credits knockout")
 	game.perform_action(1, "segway")
 	check(not actor.riding and ride.rider == 0, "Interact parks the Segway")
 	game.queue_free()

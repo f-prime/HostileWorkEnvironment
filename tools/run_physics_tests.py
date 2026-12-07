@@ -29,6 +29,7 @@ SUITES = {
     "combat_feedback": ("combat_feedback.gd", rb"COMBAT FEEDBACK: PASS \(\d+ checks, 0 failures\)"),
     "private_session": ("private_session.gd", rb"PRIVATE SESSION: PASS \(0 failures\)"),
     "atrium_surfaces": ("atrium_surfaces.gd", rb"ATRIUM SURFACES: PASS \(0 failures\)"),
+    "atrium_throws": ("atrium_throws.gd", rb"ATRIUM THROWS: PASS \(0 failures\)"),
     "roof": ("roof_access.gd", rb"ROOF ACCESS: 0 failures"),
 }
 ERROR = re.compile(rb"\b(?:ERROR|SCRIPT ERROR|Parse Error)\b", re.IGNORECASE)

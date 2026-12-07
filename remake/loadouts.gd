@@ -8,7 +8,6 @@ const Catalog = preload("res://remake/weapon_catalog.gd")
 const ALTS := {
 	"chair": {"name": "Hot Seat", "summary": "Deals 30% less throw damage. A hit pins the target in a chair for half a second."},
 	"monitor": {"name": "Mini Computers", "summary": "Each part deploys a walking CRT bot that hunts enemies."},
-	"desk": {"name": "Riot Shield", "summary": "Carry the desk upright to block up to five frontal hits."},
 	"table": {"name": "Riot Shield", "summary": "Carry the table upright to block up to two frontal hits."},
 }
 ## Perks are bought like alts but are not tied to an item.
@@ -36,9 +35,9 @@ const KEY_BLAST_RECOVERY := 0.55
 const KEY_BLAST_SPREAD := tan(deg_to_rad(8.0))
 ## Keycaps chip CRT bots: this many keycap hits count as one hit.
 const KEYS_PER_MINION_HIT := 5
-## Riot Shield: tables and desks carried upright. Front-facing hits within this cone
+## Riot Shield: tables carried upright. Front-facing hits within this cone
 ## are blocked, each block knocks off one piece, and walking is slowed.
-const SHIELD_KINDS := ["desk", "table"]
+const SHIELD_KINDS := ["table"]
 const SHIELD_FACING := 0.25
 const SHIELD_MOVE_SCALE := 0.7
 ## NPC employees roll these alts on spawn; the shield needs blocking AI they lack.
@@ -62,7 +61,7 @@ static func is_perk(kind: String) -> bool:
 
 ## Shop row label: the item name, or PERK for perks.
 static func item_label(kind: String) -> String:
-	return "PERK" if PERKS.has(kind) else kind.to_upper()
+	return "PERK" if PERKS.has(kind) else Catalog.display_name(kind)
 
 
 ## True for an individual keyboard keycap part such as `k00`.

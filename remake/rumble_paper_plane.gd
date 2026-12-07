@@ -2,6 +2,8 @@ extends CharacterBody3D
 ## Server-simulated pilotable paper plane carrying a single grenade.
 
 const MODEL_SCALE := 2.2
+const COLLISION_RADIUS := 0.32
+const MAX_PITCH := 1.45
 const TRAIL_INTERVAL := 0.055
 
 var owner_id := 0
@@ -22,7 +24,7 @@ func _ready() -> void:
 	collision_mask = 1 | 2
 	var shape := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
-	sphere.radius = 0.32
+	sphere.radius = COLLISION_RADIUS
 	shape.shape = sphere
 	add_child(shape)
 	_build_model()
@@ -93,8 +95,9 @@ func _process(delta: float) -> void:
 
 func set_pilot_aim(yaw: float, pitch: float) -> void:
 	aim_yaw = fposmod(yaw, TAU)
-	aim_pitch = clampf(pitch, -1.1, 1.1)
+	aim_pitch = clampf(pitch, -MAX_PITCH, MAX_PITCH)
 	rotation.y = aim_yaw
+	_model.rotation.x = aim_pitch
 	pilot_camera.rotation.x = aim_pitch
 
 

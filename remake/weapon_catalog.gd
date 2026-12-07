@@ -11,7 +11,7 @@ const KINDS := ["chair", "keyboard", "monitor", "cushion", "extinguisher", "copi
 	"poster", "chart", "locker", "bench", "strip_light", "outlet", "ceiling_light", "apple", "sandwich", "rotten_banana", "smoke_grenade", "explosive_grenade",
 	"yard_tire", "yard_wheel", "yard_car", "yard_wagon", "yard_beams", "yard_heap", "keycap", "vape_pen",
 	"skull","bone","boxing_glove","boxing_shoe","record","tambourine","dive_mask","swim_fin",
-	"pit_ball_red","pit_ball_blue","pit_ball_green","pit_ball_yellow"]
+	"pit_ball_red","pit_ball_blue","pit_ball_green","pit_ball_yellow", "coffee"]
 const DESK_GRENADES := ["smoke_grenade", "explosive_grenade"]
 const DESK_GRENADE_FUSE := 0.9
 const MOUNTED := ["mirror", "poster", "chart", "strip_light", "outlet", "ceiling_light"]
@@ -21,6 +21,7 @@ const FOOD := {
 	"apple": {"heal": 20.0, "damage": 20.0, "respawn": 20.0, "throw_life": 30.0},
 	"sandwich": {"heal": 75.0, "damage": 10.0, "respawn": 45.0, "throw_life": 10.0},
 	"rotten_banana": {"heal": 0.0, "damage": 10.0, "respawn": 15.0, "throw_life": 15.0},
+	"coffee": {"heal": 0.0, "damage": 10.0, "respawn": 30.0, "throw_life": 15.0},
 }
 const OBJECTIVE_GLOW := Color.WHITE
 const OBJECTIVE_GLOW_ENERGY := 3.5
@@ -285,6 +286,10 @@ static func kinds() -> PackedStringArray:
 
 static func spec(kind: String) -> Dictionary:
 	return _get_recipe(kind).get("spec", {})
+
+
+static func display_name(kind: String) -> String:
+	return str(spec(kind).get("title", kind.capitalize())) if not kind.is_empty() else "Bare hands"
 
 
 static func component_ids(kind: String) -> PackedStringArray:
@@ -576,6 +581,14 @@ static func _build_recipe(kind: String) -> Dictionary:
 				_c("Canister", Vector3(0, 0.068, 0), 0.056 if smoke else 0.066, 0.136, paint),
 				_b("Cap", Vector3(0, 0.137, 0), Vector3(0.069, 0.028, 0.062), DARK),
 				_b("Handle", Vector3(0.045, 0.117, 0), Vector3(0.012, 0.07, 0.034), PAPER)]))
+		"coffee":
+			title = "Coffee"
+			paint = Color("e4d5b5")
+			material = "food"
+			parts.append(_part(kind, title, material, 0.21, [
+				_c("Cup", Vector3(0, 0.061, 0), 0.045, 0.122, paint),
+				_c("Sleeve", Vector3(0, 0.061, 0), 0.047, 0.049, Color("9c6443")),
+				_c("Lid", Vector3(0, 0.124, 0), 0.050, 0.014, DARK)]))
 		"apple":
 			title = "Apple"
 			paint = Color("aa252c")
@@ -1106,7 +1119,7 @@ static func _build_recipe(kind: String) -> Dictionary:
 				board.append(_b("ActionItem", Vector3(-0.05, 1.44 - i * 0.19, -0.021), Vector3(0.65 - i * 0.12, 0.012, 0.006), GLASS))
 			parts.append(_part("board", "Framed Whiteboard", "metal", 8.0, board))
 		"water_cooler":
-			title = "Office Gossip"
+			title = "Water Cooler"
 			paint = Color("bbbba9")
 			parts.append(_part("bottle", "Water Bottle", "plastic", 10.0, [
 				_c("Bottle", Vector3(0, 1.18, 0), 0.20, 0.39, Color("647c91")),
@@ -1121,7 +1134,7 @@ static func _build_recipe(kind: String) -> Dictionary:
 				_b("TapRecess", Vector3(0, 0.67, -0.22), Vector3(0.34, 0.29, 0.012), DARK),
 				_b("Vent", Vector3(0, 0.22, -0.22), Vector3(0.30, 0.16, 0.012), STEEL)]))
 		"coffee_machine":
-			title = "Productivity Drip"
+			title = "Coffee Maker"
 			paint = Color("6b5347")
 			parts.append(_part("carafe", "Coffee Carafe", "glass", 1.0, [
 				_c("Coffee", Vector3(-0.04, 0.17, -0.045), 0.10, 0.18, GLASS),

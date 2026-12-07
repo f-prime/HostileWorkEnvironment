@@ -165,8 +165,8 @@ func _run() -> void:
 	victim.set_weapon("")
 
 	# Riot Shield blocks keycaps without losing a piece.
-	game.loadouts[-1] = PackedStringArray(["desk"])
-	var desk = await arm(victim, "desk")
+	game.loadouts[-1] = PackedStringArray(["table"])
+	var desk = await arm(victim, "table")
 	var desk_parts: int = desk.remaining_parts.size()
 	actor.reset_at(Vector3(0, 50.05, 0))
 	victim.reset_at(Vector3(0, 50.05, -5))

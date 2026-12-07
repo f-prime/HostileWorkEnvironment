@@ -41,6 +41,8 @@ func run() -> void:
 	game = load("res://remake/Rumble.tscn").instantiate()
 	root.add_child(game)
 	current_scene = game
+	game.music = null
+	game.audio.playback_enabled = false
 	root.focus_exited.disconnect(game.menu._on_focus_lost)
 	await physics_frame
 	preload("res://tests/match_fixture.gd").stage(game)
@@ -86,12 +88,12 @@ func run() -> void:
 	click(ui._buy_buttons["table"])
 	await process_frame
 	await process_frame
-	check(game.uses_alt(1, "table") and ui._buy_buttons["desk"].disabled and not ui._buy_buttons["chair"].disabled, "last row is reachable and refunds remain available at zero balance")
+	check(game.uses_alt(1, "table") and ui._buy_buttons["monitor"].disabled and not ui._buy_buttons["chair"].disabled, "table Riot Shield is reachable and refunds stay available at zero balance")
 	await capture("powerups")
 	click(ui._buy_buttons["chair"])
 	await process_frame
 	await process_frame
-	check(not game.uses_alt(1, "chair") and not ui._buy_buttons["desk"].disabled, "refund restores purchasing power in the form")
+	check(not game.uses_alt(1, "chair") and not ui._buy_buttons["monitor"].disabled, "refund restores purchasing power in the form")
 	click(ui._chat_tab)
 	await process_frame
 	for letter in "draft":
@@ -195,11 +197,34 @@ func run() -> void:
 	replica.apply(kit.capture(), false)
 	check(replica._stuck_pellets.size() == 1 and replica.capture()[5] == kit.capture()[5],
 		"replicas remove expired impacts")
+	var snapshot: Array = kit.capture()
+	var at: Transform3D = replica.items[1].global_transform
+	snapshot[0] = [[1, kit.IN_FLIGHT, at, true]]
+	replica.apply(snapshot, false)
+	var next_pose := at.translated(Vector3.RIGHT)
+	snapshot[0] = [[1, kit.IN_FLIGHT, next_pose, true]]
+	replica.apply(snapshot, false)
+	replica._process(0.025)
+	check(replica.items[1].global_position.is_equal_approx(at.origin.lerp(next_pose.origin, 0.5)),
+		"replicated stationery moves between snapshot poses instead of snapping")
 	replica.free()
 	root.push_input(interact, true)
 	view.update_eye(0.0)
 	check(kit.modes[straw] == kit.ON_DESK and not view.straw_view.visible, "Interact puts the straw back")
 	Input.action_release("jump")
+	view.update_eye(1.0)
+	var upright: Vector3 = view.eye.global_position
+	Input.action_press("move_back")
+	view.update_eye(1.0)
+	check(is_equal_approx(view.eye.global_position.distance_to(upright), 0.2), "holding S eases the seated camera back 20 cm")
+	game._desk_command(1, {"round": game.round_number, "desk_y": view.yaw, "desk_p": view.pitch, "peek": false, "lean": true})
+	kit.step(0.3, game.actors[1], game.actors)
+	check(is_equal_approx(kit.lean, 0.2) and is_equal_approx(
+		game.actors[1]._rig.bodies[2].global_position.distance_to(game.actors[1].seated_pose[2].origin), 0.2),
+		"the server moves the seated head for other clients")
+	Input.action_release("move_back")
+	view.update_eye(1.0)
+	check(view.eye.global_position.is_equal_approx(upright), "releasing S returns the camera to the seat")
 	game._process(game.remaining)
 	check(game.desk_kits.is_empty() and not is_instance_valid(kit), "buzzer removes even airborne stationery")
 	check(game.actors[1].camera.is_current() and not view.screen.visible and not ui.desktop.visible and not is_instance_valid(view.straw_view),
