@@ -162,14 +162,14 @@ func _create_rooms() -> void:
 
 
 func _create_reception() -> void:
-	_add_prop(OfficeProp.Kind.RECEPTION_DESK, Vector3(0, 0, 12), 0.0, "Reception Desk", Color(0.36, 0.17, 0.08))
-	_add_prop(OfficeProp.Kind.MONITOR, Vector3(0, 0.9, 11.8), 0.0, "Reception Monitor")
-	_add_prop(OfficeProp.Kind.KEYBOARD, Vector3(0, 0.9, 12.25), 0.0, "Reception Keyboard")
-	_add_prop(OfficeProp.Kind.CHAIR, Vector3(0, 0, 10.4), PI, "Reception Chair")
+	_add_prop(OfficeProp.Kind.RECEPTION_DESK, Vector3(0, 0, 12), 0.0, "Reception Counter", Color(0.36, 0.17, 0.08))
+	_add_prop(OfficeProp.Kind.MONITOR, Vector3(0, 0.9, 11.8), 0.0, "Computer")
+	_add_prop(OfficeProp.Kind.KEYBOARD, Vector3(0, 0.9, 12.25), 0.0, "Keyboard")
+	_add_prop(OfficeProp.Kind.CHAIR, Vector3(0, 0, 10.4), PI, "Desk Chair")
 	for x in [-6.2, 6.2]:
-		_add_prop(OfficeProp.Kind.COUCH, Vector3(x, 0, 14.5), 0.0, "Lobby Couch", Color(0.24, 0.38, 0.46))
-	_add_prop(OfficeProp.Kind.PLANT, Vector3(-1.8, 0, 16.5), 0.0, "Lobby Plant", Color(0.42, 0.2, 0.1))
-	_add_prop(OfficeProp.Kind.PLANT, Vector3(1.8, 0, 16.5), 0.0, "Lobby Plant", Color(0.42, 0.2, 0.1))
+		_add_prop(OfficeProp.Kind.COUCH, Vector3(x, 0, 14.5), 0.0, "Couch", Color(0.24, 0.38, 0.46))
+	_add_prop(OfficeProp.Kind.PLANT, Vector3(-1.8, 0, 16.5), 0.0, "Plant", Color(0.42, 0.2, 0.1))
+	_add_prop(OfficeProp.Kind.PLANT, Vector3(1.8, 0, 16.5), 0.0, "Plant", Color(0.42, 0.2, 0.1))
 
 
 func _create_cubicles() -> void:
@@ -177,35 +177,35 @@ func _create_cubicles() -> void:
 		for column in range(4):
 			var x := -8.4 + column * 5.6
 			var z := -0.5 + row * 4.7
-			_add_prop(OfficeProp.Kind.DESK, Vector3(x, 0, z), 0.0, "Cubicle Desk", Color(0.3, 0.2, 0.12))
-			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x, 0, z + 1.25), 0.0, "Office Chair")
-			_add_prop(OfficeProp.Kind.MONITOR, Vector3(x, 0.9, z - 0.15), 0.0, "Monitor")
+			_add_prop(OfficeProp.Kind.DESK, Vector3(x, 0, z), 0.0, "Desk", Color(0.3, 0.2, 0.12))
+			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x, 0, z + 1.25), 0.0, "Desk Chair")
+			_add_prop(OfficeProp.Kind.MONITOR, Vector3(x, 0.9, z - 0.15), 0.0, "Computer")
 			_add_prop(OfficeProp.Kind.KEYBOARD, Vector3(x, 0.9, z + 0.3), 0.0, "Keyboard")
 			_add_prop(OfficeProp.Kind.STAPLER, Vector3(x + 0.82, 0.91, z + 0.18), 0.0, "Stapler", Color(0.72, 0.08, 0.05))
 			_add_prop(OfficeProp.Kind.CUBICLE_DIVIDER, Vector3(x, 0, z - 1.0), 0.0, "Cubicle Wall", Color(0.18, 0.34, 0.4))
 			if column == 0 or column == 3:
-				_add_prop(OfficeProp.Kind.TRASH_BIN, Vector3(x + 1.55, 0, z + 0.8), 0.0, "Trash Bin")
+				_add_prop(OfficeProp.Kind.TRASH_BIN, Vector3(x + 1.55, 0, z + 0.8), 0.0, "Trash Can")
 
 
 func _create_conference_rooms() -> void:
 	for x in [-19.0, 19.0]:
-		_add_prop(OfficeProp.Kind.CONFERENCE_TABLE, Vector3(x, 0, 0), 0.0, "Conference Table", Color(0.3, 0.14, 0.06))
+		_add_prop(OfficeProp.Kind.CONFERENCE_TABLE, Vector3(x, 0, 0), 0.0, "Table", Color(0.3, 0.14, 0.06))
 		for offset in [-1.65, 0.0, 1.65]:
-			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x + offset, 0, -1.45), 0.0, "Conference Chair", Color(0.12, 0.22, 0.32))
-			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x + offset, 0, 1.45), PI, "Conference Chair", Color(0.12, 0.22, 0.32))
+			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x + offset, 0, -1.45), 0.0, "Desk Chair", Color(0.12, 0.22, 0.32))
+			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x + offset, 0, 1.45), PI, "Desk Chair", Color(0.12, 0.22, 0.32))
 		_add_prop(OfficeProp.Kind.WHITEBOARD, Vector3(x, 0.75, -6.75), 0.0, "Whiteboard")
-		_add_prop(OfficeProp.Kind.PLANT, Vector3(x + (4.5 if x < 0 else -4.5), 0, 5.4), 0.0, "Conference Plant")
+		_add_prop(OfficeProp.Kind.PLANT, Vector3(x + (4.5 if x < 0 else -4.5), 0, 5.4), 0.0, "Plant")
 
 
 func _create_private_offices() -> void:
 	var centers := [-18.5, -6.2, 6.2, 18.5]
 	for index in centers.size():
 		var x: float = centers[index]
-		_add_prop(OfficeProp.Kind.DESK, Vector3(x, 0, -15.3), PI, "Executive Desk", Color(0.33, 0.16, 0.07))
-		_add_prop(OfficeProp.Kind.CHAIR, Vector3(x, 0, -16.5), 0.0, "Executive Chair", Color(0.26, 0.08, 0.06))
-		_add_prop(OfficeProp.Kind.MONITOR, Vector3(x, 0.9, -15.2), PI, "Office Monitor")
+		_add_prop(OfficeProp.Kind.DESK, Vector3(x, 0, -15.3), PI, "Desk", Color(0.33, 0.16, 0.07))
+		_add_prop(OfficeProp.Kind.CHAIR, Vector3(x, 0, -16.5), 0.0, "Desk Chair", Color(0.26, 0.08, 0.06))
+		_add_prop(OfficeProp.Kind.MONITOR, Vector3(x, 0.9, -15.2), PI, "Computer")
 		_add_prop(OfficeProp.Kind.CABINET, Vector3(x - 4.4, 0, -17.1), 0.0, "Filing Cabinet", Color(0.22, 0.28, 0.31))
-		_add_prop(OfficeProp.Kind.PLANT, Vector3(x + 4.4, 0, -16.9), 0.0, "Office Plant")
+		_add_prop(OfficeProp.Kind.PLANT, Vector3(x + 4.4, 0, -16.9), 0.0, "Plant")
 
 
 func _smoke_map_layout() -> void:
@@ -250,23 +250,23 @@ func _create_bathrooms() -> void:
 	for x in [16.0, 19.0, 22.0]:
 		_wall_z("StallDivider", 13.4, 18, x, 2.25)
 	for x in [14.5, 17.5, 20.5, 23.5]:
-		_add_prop(OfficeProp.Kind.TOILET, Vector3(x, 0, 16.65), 0.0, "Office Toilet")
+		_add_prop(OfficeProp.Kind.TOILET, Vector3(x, 0, 16.65), 0.0, "Toilet")
 	for x in [15.82, 18.82, 21.82, 24.82]:
 		_add_prop(OfficeProp.Kind.STALL_DOOR, Vector3(x, 0, 13.95), PI * 0.5, "Stall Door", Color(0.2, 0.39, 0.43))
-	_add_prop(OfficeProp.Kind.SINK_COUNTER, Vector3(23.0, 0, 7.65), PI, "Sink Counter", Color(0.28, 0.34, 0.36))
+	_add_prop(OfficeProp.Kind.SINK_COUNTER, Vector3(23.0, 0, 7.65), PI, "Sink", Color(0.28, 0.34, 0.36))
 	for x in [22.1, 23.9]:
-		_add_prop(OfficeProp.Kind.MIRROR, Vector3(x, 0.95, 7.18), PI, "Bathroom Mirror", Color(0.58, 0.76, 0.8))
+		_add_prop(OfficeProp.Kind.MIRROR, Vector3(x, 0.95, 7.18), PI, "Mirror", Color(0.58, 0.76, 0.8))
 	for x in [21.25, 24.65]:
 		_add_prop(OfficeProp.Kind.DISPENSER, Vector3(x, 1.0, 7.2), PI, "Soap Dispenser", Color(0.84, 0.86, 0.82))
-	_add_prop(OfficeProp.Kind.TRASH_BIN, Vector3(13.75, 0, 9.0), 0.0, "Bathroom Bin")
-	_add_prop(OfficeProp.Kind.TRASH_BIN, Vector3(24.15, 0, 11.9), 0.0, "Bathroom Bin")
+	_add_prop(OfficeProp.Kind.TRASH_BIN, Vector3(13.75, 0, 9.0), 0.0, "Trash Can")
+	_add_prop(OfficeProp.Kind.TRASH_BIN, Vector3(24.15, 0, 11.9), 0.0, "Trash Can")
 	_add_prop(OfficeProp.Kind.FIRE_EXTINGUISHER, Vector3(13.5, 0, 8.2), 0.0, "Fire Extinguisher")
 
 
 func _create_copy_and_server_rooms() -> void:
-	_add_prop(OfficeProp.Kind.COPY_MACHINE, Vector3(-9.3, 0, -7.0), PI * 0.5, "Copy Machine")
-	_add_prop(OfficeProp.Kind.CABINET, Vector3(-5.0, 0, -9.2), 0.0, "Supply Cabinet")
-	_add_prop(OfficeProp.Kind.TRASH_BIN, Vector3(-5.0, 0, -5.0), 0.0, "Paper Bin")
+	_add_prop(OfficeProp.Kind.COPY_MACHINE, Vector3(-9.3, 0, -7.0), PI * 0.5, "Photocopier")
+	_add_prop(OfficeProp.Kind.CABINET, Vector3(-5.0, 0, -9.2), 0.0, "Filing Cabinet")
+	_add_prop(OfficeProp.Kind.TRASH_BIN, Vector3(-5.0, 0, -5.0), 0.0, "Trash Can")
 	for x in [5.0, 7.5, 10.0]:
 		_add_prop(OfficeProp.Kind.SERVER_RACK, Vector3(x, 0, -9.0), 0.0, "Server Rack", Color(0.04, 0.06, 0.08))
 	_add_prop(OfficeProp.Kind.FIRE_EXTINGUISHER, Vector3(11.8, 0, -5.0), 0.0, "Fire Extinguisher")
@@ -326,34 +326,34 @@ func _create_second_floor_walls() -> void:
 func _create_second_floor_props() -> void:
 	# North private offices.
 	for x in [-18.5, -6.2, 6.2, 18.5]:
-		_add_prop(OfficeProp.Kind.DESK, Vector3(x, SECOND_FLOOR_Y + 0.1, -15.2), PI, "Upper Office Desk", Color(0.27, 0.15, 0.08))
-		_add_prop(OfficeProp.Kind.CHAIR, Vector3(x, SECOND_FLOOR_Y + 0.1, -16.35), 0.0, "Upper Office Chair", Color(0.16, 0.2, 0.28))
-		_add_prop(OfficeProp.Kind.MONITOR, Vector3(x, SECOND_FLOOR_Y + 1.0, -15.1), PI, "Upper Monitor")
-		_add_prop(OfficeProp.Kind.CABINET, Vector3(x - 4.3, SECOND_FLOOR_Y + 0.1, -17.0), 0.0, "Upper Filing Cabinet")
+		_add_prop(OfficeProp.Kind.DESK, Vector3(x, SECOND_FLOOR_Y + 0.1, -15.2), PI, "Desk", Color(0.27, 0.15, 0.08))
+		_add_prop(OfficeProp.Kind.CHAIR, Vector3(x, SECOND_FLOOR_Y + 0.1, -16.35), 0.0, "Desk Chair", Color(0.16, 0.2, 0.28))
+		_add_prop(OfficeProp.Kind.MONITOR, Vector3(x, SECOND_FLOOR_Y + 1.0, -15.1), PI, "Computer")
+		_add_prop(OfficeProp.Kind.CABINET, Vector3(x - 4.3, SECOND_FLOOR_Y + 0.1, -17.0), 0.0, "Filing Cabinet")
 
 	# Open office between the hall and stair landings.
 	for row in range(2):
 		for column in range(4):
 			var x := -7.5 + column * 5.0
 			var z := 4.0 + row * 3.0
-			_add_prop(OfficeProp.Kind.DESK, Vector3(x, SECOND_FLOOR_Y + 0.1, z), 0.0, "Upper Cubicle Desk", Color(0.28, 0.19, 0.12))
-			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x, SECOND_FLOOR_Y + 0.1, z + 1.05), 0.0, "Upper Office Chair")
-			_add_prop(OfficeProp.Kind.MONITOR, Vector3(x, SECOND_FLOOR_Y + 1.0, z - 0.12), 0.0, "Upper Monitor")
-			_add_prop(OfficeProp.Kind.CUBICLE_DIVIDER, Vector3(x, SECOND_FLOOR_Y + 0.1, z - 0.9), 0.0, "Upper Cubicle Wall", Color(0.24, 0.34, 0.38))
+			_add_prop(OfficeProp.Kind.DESK, Vector3(x, SECOND_FLOOR_Y + 0.1, z), 0.0, "Desk", Color(0.28, 0.19, 0.12))
+			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x, SECOND_FLOOR_Y + 0.1, z + 1.05), 0.0, "Desk Chair")
+			_add_prop(OfficeProp.Kind.MONITOR, Vector3(x, SECOND_FLOOR_Y + 1.0, z - 0.12), 0.0, "Computer")
+			_add_prop(OfficeProp.Kind.CUBICLE_DIVIDER, Vector3(x, SECOND_FLOOR_Y + 0.1, z - 0.9), 0.0, "Cubicle Wall", Color(0.24, 0.34, 0.38))
 
 	# Meeting rooms and south lounge areas remain clear of the stair apertures.
 	for x in [-19.0, 19.0]:
-		_add_prop(OfficeProp.Kind.CONFERENCE_TABLE, Vector3(x, SECOND_FLOOR_Y + 0.1, 5.0), 0.0, "Upper Meeting Table", Color(0.31, 0.17, 0.08))
+		_add_prop(OfficeProp.Kind.CONFERENCE_TABLE, Vector3(x, SECOND_FLOOR_Y + 0.1, 5.0), 0.0, "Table", Color(0.31, 0.17, 0.08))
 		for chair_x in [-1.6, 0.0, 1.6]:
-			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x + chair_x, SECOND_FLOOR_Y + 0.1, 3.75), 0.0, "Meeting Chair")
-			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x + chair_x, SECOND_FLOOR_Y + 0.1, 6.25), PI, "Meeting Chair")
-		_add_prop(OfficeProp.Kind.WHITEBOARD, Vector3(x, SECOND_FLOOR_Y + 0.85, 7.9), 0.0, "Upper Whiteboard")
+			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x + chair_x, SECOND_FLOOR_Y + 0.1, 3.75), 0.0, "Desk Chair")
+			_add_prop(OfficeProp.Kind.CHAIR, Vector3(x + chair_x, SECOND_FLOOR_Y + 0.1, 6.25), PI, "Desk Chair")
+		_add_prop(OfficeProp.Kind.WHITEBOARD, Vector3(x, SECOND_FLOOR_Y + 0.85, 7.9), 0.0, "Whiteboard")
 
-	_add_prop(OfficeProp.Kind.COUCH, Vector3(0, SECOND_FLOOR_Y + 0.1, 13.4), 0.0, "Upper Lounge Couch", Color(0.2, 0.32, 0.4))
-	_add_prop(OfficeProp.Kind.WATER_COOLER, Vector3(-7.4, SECOND_FLOOR_Y + 0.1, 15.7), 0.0, "Upper Water Cooler")
-	_add_prop(OfficeProp.Kind.COPY_MACHINE, Vector3(7.4, SECOND_FLOOR_Y + 0.1, 15.5), 0.0, "Upper Copy Machine")
-	_add_prop(OfficeProp.Kind.PLANT, Vector3(-23.4, SECOND_FLOOR_Y + 0.1, 16.4), 0.0, "Upper Plant")
-	_add_prop(OfficeProp.Kind.PLANT, Vector3(23.4, SECOND_FLOOR_Y + 0.1, 16.4), 0.0, "Upper Plant")
+	_add_prop(OfficeProp.Kind.COUCH, Vector3(0, SECOND_FLOOR_Y + 0.1, 13.4), 0.0, "Couch", Color(0.2, 0.32, 0.4))
+	_add_prop(OfficeProp.Kind.WATER_COOLER, Vector3(-7.4, SECOND_FLOOR_Y + 0.1, 15.7), 0.0, "Water Cooler")
+	_add_prop(OfficeProp.Kind.COPY_MACHINE, Vector3(7.4, SECOND_FLOOR_Y + 0.1, 15.5), 0.0, "Photocopier")
+	_add_prop(OfficeProp.Kind.PLANT, Vector3(-23.4, SECOND_FLOOR_Y + 0.1, 16.4), 0.0, "Plant")
+	_add_prop(OfficeProp.Kind.PLANT, Vector3(23.4, SECOND_FLOOR_Y + 0.1, 16.4), 0.0, "Plant")
 
 
 func _create_spawns() -> void:
@@ -470,7 +470,7 @@ func _add_sloped_stair_rails(side: String, x: float) -> void:
 
 
 func _add_ceiling_light(light_position: Vector3) -> void:
-	_add_prop(OfficeProp.Kind.FLUORESCENT_FIXTURE, light_position, 0.0, "Fluorescent Fixture", Color(0.42, 0.44, 0.46))
+	_add_prop(OfficeProp.Kind.FLUORESCENT_FIXTURE, light_position, 0.0, "Ceiling Light", Color(0.42, 0.44, 0.46))
 
 
 func _add_static_box(box_name: String, box_position: Vector3, box_size: Vector3, material: Material, collide := true) -> Node3D:

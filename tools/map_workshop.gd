@@ -877,7 +877,7 @@ func _display_name(kind: String) -> String:
 	}
 	if special_names.has(kind):
 		return str(special_names[kind])
-	return kind.replace("_", " ").capitalize()
+	return Catalog.display_name(kind)
 
 
 func _show_save_dialog() -> void:

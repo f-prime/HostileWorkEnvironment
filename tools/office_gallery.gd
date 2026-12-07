@@ -38,7 +38,7 @@ func render() -> void:
 		model.position = pos - model.basis*bounds.get_center()
 		view.add_child(model)
 		var label := Label.new()
-		label.text = kind.replace("_", " ").to_upper()
+		label.text = Catalog.display_name(kind).to_upper()
 		label.position = Vector2((i%5)*277+17, (i/5)*200+165)
 		view.add_child(label)
 		i += 1

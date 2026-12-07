@@ -4,7 +4,7 @@ This document describes the current `res://remake/Rumble.tscn` implementation, n
 
 ## Core Loop
 
-1. Spawn with 100 health and a five-component Executive Chair.
+1. Spawn with 100 health and a five-component Desk Chair.
 2. Hold Ctrl (controller B) to crouch and tighten shot spread. Press it while sprinting forward to knee-slide about four meters at 105% sprint speed. You can turn, aim, and shoot while sliding. You stand at the end when there is headroom, even if Ctrl is still held.
 3. Grab a highlighted physical furnishing or recover disarmed debris with `E`.
 4. Tap left mouse to throw the next visible component on release. Hold for 0.15 seconds to start charging; a full-power throw takes about 0.65 seconds. Hold right mouse to focus: the field of view narrows by 20%, and releasing it returns to the standard view without interrupting charge.
@@ -13,9 +13,9 @@ This document describes the current `res://remake/Rumble.tscn` implementation, n
 
 The 33 catalog kinds are authored component assemblies. Each successful throw removes exactly the next component in recipe order from the physical assembly. A component may contain several meshes, such as a chair arm plus its support. Remaining component IDs, not an independent ammo counter, define inventory, geometry, collision, and replicated state. The actor/pickup `ammo` name is a getter-only alias for `remaining_parts.size()`. Ordinary fired pieces remain physical debris and can be recovered once disarmed.
 
-The **Groundskeeping Chainsaw** lies on the path by the fountain outside the lobby. Pick it up and hold attack to saw an employee at close range, or aim at one of the four trunks on the west lawn to fell it. Grab the fallen **Branch Manager** and throw the whole tree as a heavy weapon. Cut trees leave stumps until the next round.
+The **Groundskeeping Chainsaw** lies on the path by the fountain outside the lobby. Pick it up and hold attack to saw an employee at close range, or aim at one of the four trunks on the west lawn to fell it. Grab the fallen **Tree** and throw the whole tree as a heavy weapon. Cut trees leave stumps until the next round.
 
-Beside the saw is a **Leaf Blower: Forced Relocation**. Each round’s blower has three gusts, shared by everyone who picks it up. A miss still uses one. Hold attack to launch exposed opponents, loose furniture, and detached parts in a cone up to 9 metres away. Light objects fly faster than heavy furniture. The air itself does no damage: blow someone into a wall, or send a chair or loose drawer into them. Moving objects can hit opponents beyond the wind’s reach, and the blower operator gets the KO. [View both grounds tools](docs/office-art/grounds-tools.jpg).
+Beside the saw is a **Leaf Blower**. Each round’s blower has three gusts, shared by everyone who picks it up. A miss still uses one. Hold attack to launch exposed opponents, loose furniture, and detached parts in a cone up to 9 metres away. Light objects fly faster than heavy furniture. The air itself does no damage: blow someone into a wall, or send a chair or loose drawer into them. Moving objects can hit opponents beyond the wind’s reach, and the blower operator gets the KO. [View both grounds tools](docs/office-art/grounds-tools.jpg).
 
 One **RPG (Rapid Performance Grader)** appears at a random indoor arena spawn each round. Pick it up normally and tap attack to deliver its single Urgent Memo: a smoke-trailing rocket that crosses 12 metres in a quarter second. The handheld shot flies straight for the first 10 metres, then veers slightly. The gunship fires at the same speed and flies its shots straight. On impact the rocket scatters loose furniture and deals 110 splash damage to every exposed opponent within 2 metres. Damage and knockback fall off smoothly to zero at 8 metres. Walls block the blast. A lethal rocket blast scatters the employee’s eleven body pieces and sprays blood across nearby surfaces. The pieces reassemble at respawn. The next attack throws the empty **Issue Resolved** tube.
 

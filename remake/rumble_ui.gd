@@ -1466,7 +1466,8 @@ func notify(text: String, kind: String = "info") -> void:
 func show_knockout(attacker: String, victim: String, weapon: String) -> void:
 	var row := _box(_notice_card("ko"), true)
 	row.add_theme_constant_override("separation", 4)
-	row.accessibility_name = "%s knocked out %s with %s" % [attacker, victim, weapon.replace("_", " ")]
+	var weapon_name := WeaponCatalog.display_name(weapon) if weapon in WeaponCatalog.KINDS else weapon.replace("_", " ")
+	row.accessibility_name = "%s knocked out %s with %s" % [attacker, victim, weapon_name]
 	var killer := _label(row, attacker, 14)
 	killer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_add_kill_icon(row, weapon)

@@ -19,6 +19,7 @@ SCRIPT_CHECKS = {
     "components": ("component_integration.gd", b"COMPONENT INTEGRATION PASS"),
     "drops": ("remake_drops.gd", b"REMAKE DROPS PASS"),
     "bot-components": ("bot_components.gd", b"Bot component checks: PASS"),
+    "display-names": ("display_names.gd", b"DISPLAY NAMES: PASS"),
 }
 SUITES = (*SCRIPT_CHECKS, "gameplay", "bots", "network", "network-state")
 ERROR = re.compile(rb"\b(?:SCRIPT ERROR|ERROR|Parse Error)\b")
