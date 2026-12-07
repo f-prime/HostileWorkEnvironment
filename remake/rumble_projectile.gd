@@ -6,6 +6,9 @@ signal expired(projectile: RumbleProjectile)
 
 const Catalog = preload("res://remake/weapon_catalog.gd")
 const MAX_LIFE := 25.0
+## A fired keycap is tiny; give it a slightly forgiving hit shape while the
+## visible mesh stays keycap-sized.
+const KEYCAP_HIT_RADIUS := 0.045
 const FLIGHT_LAYER := 8
 const DEBRIS_LAYER := 64
 ## Held furniture shielding its holder; projectiles strike it before the actor.
@@ -45,7 +48,12 @@ var armed: bool = true:
 		var layer := FLIGHT_LAYER if value else DEBRIS_LAYER
 		if collision_layer != layer:
 			collision_layer = layer
-			collision_mask = 1 | 4 | FLIGHT_LAYER | DEBRIS_LAYER | SHIELD_LAYER | (2 | 16 | 32 | BOSS_LAYER if value else 0)
+			var mask := 1 | 4 | DEBRIS_LAYER | SHIELD_LAYER | (2 | 16 | 32 | BOSS_LAYER if value else 0)
+			# Volley keycaps start from one muzzle and would detonate on their
+			# own siblings; let keys pass through other flying pieces.
+			if kind != "keycap":
+				mask |= FLIGHT_LAYER
+			collision_mask = mask
 		var reports := 32 if value and simulation_enabled else 0
 		if max_contacts_reported != reports:
 			max_contacts_reported = reports
@@ -89,8 +97,14 @@ func _ready() -> void:
 	physics_material_override.friction = 0.65
 	for entry: Dictionary in Catalog.physics_shapes(kind, PackedStringArray([component_id])):
 		var collision := CollisionShape3D.new()
-		collision.shape = entry["shape"].duplicate()
-		collision.shape.margin = 0.001
+		if kind == "keycap":
+			var sphere := SphereShape3D.new()
+			sphere.radius = KEYCAP_HIT_RADIUS
+			sphere.margin = 0.001
+			collision.shape = sphere
+		else:
+			collision.shape = entry["shape"].duplicate()
+			collision.shape.margin = 0.001
 		var placement: Transform3D = entry["transform"]
 		placement.origin -= bounds.get_center()
 		collision.transform = placement

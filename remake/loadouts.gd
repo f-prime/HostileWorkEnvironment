@@ -25,7 +25,7 @@ const SEAT_SECONDS := 0.5
 const HOT_SEAT_DAMAGE_SCALE := 0.70
 ## A keyboard tap releases one key; a charged release fires a spread.
 const KEY_SHOT_INTERVAL := 0.1
-const KEY_SHOT_DAMAGE := 3.0
+const KEY_SHOT_DAMAGE := 8.0
 const KEY_SHOT_KNOCKBACK := 0.6
 const KEY_SHOT_SPEED := 60.0
 const KEY_SHOT_LIFE := 2.0

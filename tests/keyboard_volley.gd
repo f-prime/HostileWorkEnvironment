@@ -144,14 +144,39 @@ func _run() -> void:
 		blast.append(game.projectiles[id])
 	check(blast[0].linear_velocity.normalized().angle_to(blast[9].linear_velocity.normalized()) > 0.03,
 		"volley keys fan out in different directions")
-	victim.health = 8.0
+	# Every pellet must launch from its own key and pass through its siblings.
+	var spread_origin: float = blast[0].global_position.distance_to(blast[9].global_position)
+	check(spread_origin > 0.05, "volley keys launch from their own spots on the keyboard")
+	var hit_shape: Shape3D
+	for child in blast[0].get_children():
+		if child is CollisionShape3D:
+			hit_shape = child.shape
+			break
+	check(hit_shape is SphereShape3D and is_equal_approx(hit_shape.radius, RumbleProjectile.KEYCAP_HIT_RADIUS),
+		"a keycap uses the forgiving flight hitbox")
+	var siblings_clear := true
+	for shot in blast:
+		if shot.collision_mask & RumbleProjectile.FLIGHT_LAYER:
+			siblings_clear = false
+	check(siblings_clear, "volley keycaps ignore other flying pieces")
+	# Lift the pellets into open air so arena geometry cannot end the check early.
+	var anchor: Vector3 = blast[0].global_position
+	for shot in blast:
+		shot.global_position = Vector3(0.0, 500.0, 0.0) + (shot.global_position - anchor)
+	await wait_real(0.06)
+	var survivors := 0
+	for shot in blast:
+		if is_instance_valid(shot) and shot.armed and game.projectiles.has(shot.projectile_id):
+			survivors += 1
+	check(survivors == blast.size(), "no volley keycap destroys a sibling in flight")
+	victim.health = 24.0
 	game.audio.playback_enabled = true
 	game.audio.stop_all()
 	var cues: int = game.audio.events_played
-	var point: Vector3 = blast[0].global_position
+	var point: Vector3 = blast[0].get_meta("key_volley").origin
 	game._shot_contact(blast[0], victim._rig.bodies[2], point, Vector3.BACK)
 	game._shot_contact(blast[1], victim._rig.bodies[3], point, Vector3.BACK)
-	check(is_equal_approx(victim.health, 1.25) and game.audio.events_played == cues + 2,
+	check(is_equal_approx(victim.health, 6.0) and game.audio.events_played == cues + 2,
 		"head and limb pellets use their own damage scales but only the first plays feedback")
 	game._shot_contact(blast[2], victim._rig.bodies[1], point, Vector3.BACK)
 	check(victim.health == 0.0 and game.ui._crosshair.lethal and game.audio.events_played == cues + 3,

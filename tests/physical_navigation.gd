@@ -18,6 +18,9 @@ class Game:
 	func perform_action(_id: int, _action: String, _payload: Dictionary) -> void:
 		actions.append(_action)
 
+	func keyboard_keys_left(_actor: Node) -> int:
+		return 0
+
 var failures := 0
 
 

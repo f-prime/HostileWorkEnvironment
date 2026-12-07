@@ -2318,17 +2318,23 @@ func keyboard_keys_left(actor: RumbleActor) -> int:
 
 func _fire_keyboard(actor: RumbleActor, prop: RumblePickup, count: int, now: float) -> void:
 	var id := actor.actor_id
-	var key := prop.remaining_parts[0]
-	var source := prop.component_world_transform(key)
-	var origin: Vector3 = source * Catalog.component(prop.kind, key).bounds.get_center()
-	origin += _throw_release_offset(actor, prop, source, origin, false)
-	var direction := _throw_direction(actor, prop, origin, actor.get_aim_direction())
+	var first_key := prop.remaining_parts[0]
+	var first_source := prop.component_world_transform(first_key)
+	var first_origin: Vector3 = first_source * Catalog.component(prop.kind, first_key).bounds.get_center()
+	var release := _throw_release_offset(actor, prop, first_source, first_origin, false)
+	first_origin += release
+	var origin := first_origin
+	var direction := _throw_direction(actor, prop, first_origin, actor.get_aim_direction())
 	var blast := count > 1
 	var up := Vector3.RIGHT if absf(direction.y) > 0.99 else Vector3.UP
 	var basis := Basis.looking_at(direction, up)
 	var volley := {"hits": {}, "blocks": {}, "origin": origin}
 	var exclusions := actor.collision_rids() + _pickup_rids(prop)
 	for index in count:
+		# Spray each key from its own spot on the keyboard, not one shared point.
+		var key := prop.remaining_parts[index]
+		var key_origin: Vector3 = (prop.component_world_transform(key)
+			* Catalog.component(prop.kind, key).bounds.get_center()) + release
 		var pellet := direction
 		if blast:
 			var radius := LoadoutRules.KEY_BLAST_SPREAD * lerpf(0.35, 1.0, float(index) / float(count - 1))
@@ -2336,8 +2342,8 @@ func _fire_keyboard(actor: RumbleActor, prop: RumblePickup, count: int, now: flo
 			pellet = (basis * Vector3(lateral.x, lateral.y, -1.0)).normalized()
 		_make_throw_room()
 		projectile_serial += 1
-		var velocity := prop.component_velocity(prop.remaining_parts[index]) + pellet * LoadoutRules.KEY_SHOT_SPEED
-		var shot := _spawn_shot(projectile_serial, id, "keycap", "key", 0.0, Transform3D(basis, origin), velocity)
+		var velocity := prop.component_velocity(key) + pellet * LoadoutRules.KEY_SHOT_SPEED
+		var shot := _spawn_shot(projectile_serial, id, "keycap", "key", 0.0, Transform3D(basis, key_origin), velocity)
 		shot.arm(id, exclusions)
 		shot.damage = LoadoutRules.KEY_SHOT_DAMAGE
 		shot.knockback = LoadoutRules.KEY_SHOT_KNOCKBACK
@@ -4603,7 +4609,7 @@ func _apply_snapshot(state: Dictionary, force_snap: bool = false) -> void:
 			if slot >= 0 and data.has("stationery"):
 				var new_kit := not desk_kits.has(id) or new_round
 				var kit: DeskSupplies = _make_desk_kit(id, slot) if new_kit else desk_kits[id]
-				kit.apply(data.stationery, new_kit)
+				kit.apply(data.stationery, new_kit, float(state.get("sim_time", -1.0)))
 		var revived := actor.health <= 0.0 and float(data.hp) > 0.0
 		var warped := int(actor.get_meta("roof_warp", 0)) != int(data.roof_warp)
 		actor.set_meta("roof_warp", int(data.roof_warp))

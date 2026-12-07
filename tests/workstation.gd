@@ -200,13 +200,15 @@ func run() -> void:
 	var snapshot: Array = kit.capture()
 	var at: Transform3D = replica.items[1].global_transform
 	snapshot[0] = [[1, kit.IN_FLIGHT, at, true]]
-	replica.apply(snapshot, false)
+	replica.apply(snapshot, true, 1.0)
 	var next_pose := at.translated(Vector3.RIGHT)
 	snapshot[0] = [[1, kit.IN_FLIGHT, next_pose, true]]
-	replica.apply(snapshot, false)
-	replica._process(0.025)
+	replica.apply(snapshot, false, 1.1)
+	# The render clock trails the newest sample by INTERP_DELAY; advance it to
+	# the midpoint between the two packets.
+	replica._process(0.13)
 	check(replica.items[1].global_position.is_equal_approx(at.origin.lerp(next_pose.origin, 0.5)),
-		"replicated stationery moves between snapshot poses instead of snapping")
+		"replicated stationery blends between snapshot poses instead of snapping")
 	replica.free()
 	root.push_input(interact, true)
 	view.update_eye(0.0)

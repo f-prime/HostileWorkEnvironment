@@ -48,9 +48,14 @@ var pitch := -0.12
 var impacts := 0
 var last_impact := Vector3.ZERO
 var last_posture := Vector4(INF, INF, INF, INF)
-const FLIGHT_BLEND_SECONDS := 0.05
-var _flight_paths: Dictionary = {}
-var _flight_blend := 1.0
+## Snapshots arrive at 20 Hz. Render a little behind the newest sample so a
+## late or dropped packet blends instead of freezing the item in place.
+const INTERP_DELAY := 0.08
+const HISTORY_LIMIT := 8
+var _history: Dictionary = {}
+var _render_time := 0.0
+var _latest_time := 0.0
+var _clock_ready := false
 var wreck_left := 0.0
 var owner_actor: RumbleActor
 var straw_color := 0
@@ -220,7 +225,7 @@ func _rest(i: int) -> void:
 	if i == 0:
 		items[i].hide()
 		keyboard.visible = keyboard.available
-	_flight_paths.erase(i)
+	_history.erase(i)
 	items[i].reset_physics_interpolation()
 
 
@@ -250,18 +255,49 @@ func _set_straw_color(index: int) -> void:
 
 
 func _process(delta: float) -> void:
-	if _flight_blend < 1.0:
-		_flight_blend = minf(1.0, _flight_blend + delta / FLIGHT_BLEND_SECONDS)
-		for i: int in _flight_paths:
-			var path: Array = _flight_paths[i]
-			var source: Transform3D = path[0]
-			items[i].global_transform = source.interpolate_with(path[1], _flight_blend)
+	_animate_supplies(delta)
 	if not items.is_empty() and modes[STRAW] == IN_HAND and is_instance_valid(owner_actor):
 		# Follow the rendered head, including interpolation on observers.
 		items[STRAW].global_transform = owner_actor.desk_straw_pose(true)
 	for stuck in _stuck_pellets:
 		if is_instance_valid(stuck.surface):
 			stuck.global_position = stuck.surface_position(true)
+
+
+## Blend the short snapshot tail instead of restarting a tween every packet.
+func _animate_supplies(delta: float) -> void:
+	if _history.is_empty() or not _clock_ready:
+		return
+	_render_time = maxf(_render_time + delta, _latest_time - INTERP_DELAY)
+	var sample_time := minf(_render_time, _latest_time)
+	for i: int in _history:
+		# Only thrown/loose props need the extra smoothing. Held and resting
+		# items keep snapping so your own hands stay responsive.
+		if modes[i] not in [IN_FLIGHT, SCATTERED]:
+			continue
+		var samples: Array = _history[i]
+		if samples.is_empty():
+			continue
+		var pose: Transform3D = samples[-1]["pose"]
+		var shown := bool(samples[-1]["visible"])
+		if sample_time <= float(samples[0]["t"]):
+			pose = samples[0]["pose"]
+			shown = bool(samples[0]["visible"])
+		elif sample_time < float(samples[-1]["t"]):
+			for s in samples.size() - 1:
+				var a: Dictionary = samples[s]
+				var b: Dictionary = samples[s + 1]
+				if sample_time > float(b["t"]):
+					continue
+				var span := maxf(0.0001, float(b["t"]) - float(a["t"]))
+				var weight := clampf((sample_time - float(a["t"])) / span, 0.0, 1.0)
+				var a_pose: Transform3D = a["pose"]
+				var b_pose: Transform3D = b["pose"]
+				pose = a_pose.interpolate_with(b_pose, weight)
+				shown = bool(a["visible"]) if weight < 1.0 else bool(b["visible"])
+				break
+		items[i].global_transform = pose
+		items[i].visible = shown
 
 
 func _exit_tree() -> void:
@@ -520,7 +556,7 @@ func capture() -> Array:
 	return [active, impacts, last_impact, straw_color, pellet.global_position if pellet.visible else null, stuck_points]
 
 
-func apply(data: Array, fresh: bool) -> void:
+func apply(data: Array, fresh: bool, at: float = -1.0) -> void:
 	if straw_color != int(data[3]):
 		_set_straw_color(int(data[3]))
 	pellet.visible = data[4] is Vector3
@@ -534,9 +570,14 @@ func apply(data: Array, fresh: bool) -> void:
 			_stuck_pellets[i].global_position = stuck_points[i]
 		else:
 			_add_stuck_pellet(stuck_points[i])
+	var stamp := at if at >= 0.0 else Time.get_ticks_msec() * 0.001
+	if fresh:
+		_history.clear()
+		_clock_ready = false
+		_latest_time = stamp
+	else:
+		_latest_time = maxf(_latest_time, stamp)
 	var active := []
-	_flight_paths.clear()
-	_flight_blend = 0.0
 	for entry: Array in data[0]:
 		var i := int(entry[0])
 		active.append(i)
@@ -546,15 +587,33 @@ func apply(data: Array, fresh: bool) -> void:
 		# may arrive between render updates with a newer authoritative head pose.
 		items[i].physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		var pose: Transform3D = owner_actor.desk_straw_pose(true) if i == STRAW and modes[i] == IN_HAND else entry[2]
-		if not fresh and previous_mode != ON_DESK and modes[i] in [IN_FLIGHT, SCATTERED] and entry[3]:
-			_flight_paths[i] = [items[i].global_transform, pose]
-		else:
+		var sample := {"t": stamp, "pose": pose, "visible": entry[3]}
+		var was_moving := previous_mode in [IN_FLIGHT, SCATTERED]
+		var moving := modes[i] in [IN_FLIGHT, SCATTERED]
+		var samples: Array = _history.get(i, [])
+		if fresh or previous_mode == ON_DESK or not moving or not was_moving or samples.is_empty():
 			items[i].global_transform = pose
-		items[i].visible = entry[3]
+			items[i].visible = entry[3]
+			_history[i] = [sample]
+		else:
+			var last: Dictionary = samples[-1]
+			if stamp < float(last["t"]):
+				pass # A stale packet must not rewind the sample tail.
+			elif is_equal_approx(float(last["t"]), stamp):
+				last["pose"] = pose
+				last["visible"] = entry[3]
+			else:
+				samples.append(sample)
+				if samples.size() > HISTORY_LIMIT:
+					samples.pop_front()
+			_history[i] = samples
 		if i == STRAW:
 			_straw_mesh.visible = modes[i] != IN_HAND or not owner_actor.is_local
 		if i == 0:
 			keyboard.hide()
+	if not _clock_ready:
+		_clock_ready = true
+		_render_time = _latest_time - INTERP_DELAY
 	if not fresh and impacts < int(data[1]):
 		thunk.emit(data[2])
 	impacts = data[1]
