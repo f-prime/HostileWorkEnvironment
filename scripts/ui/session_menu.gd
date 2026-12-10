@@ -370,7 +370,7 @@ func _decode_binding(fields: Variant) -> InputEvent:
 
 func _action_label(action: String) -> String:
 	if action == "charged_throw":
-		return "Hold to aim"
+		return "Hold to block"
 	return "Break free / Descend" if action == "slide" else action.capitalize()
 
 

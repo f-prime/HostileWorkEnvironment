@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 44
+const PROTOCOL := 45
 const KO_POINTS := 100
 const ASSIST_POINTS := 25
 const ASSIST_DAMAGE := 40.0
@@ -1195,7 +1195,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_send_action("crane_toggle")
 			return
 		if actor and is_shielding(actor):
-			# Riot Shield is always up; attack does nothing while carrying it.
+			# Riot Shield replaces the table's throw.
 			return
 		elif actor and actor.weapon_kind in POWER_TOOLS:
 			_send_action("power_tool")
@@ -1297,19 +1297,28 @@ func _predict_throw(actor: RumbleActor, charge: float) -> int:
 	var whole := prop.throws_whole(part)
 	var ghost := Node3D.new()
 	add_child(ghost)
-	ghost.global_transform = art.global_transform
+	var source := art.global_transform
+	var center: Vector3 = source * spec.bounds.get_center()
+	var frame := Transform3D(source.basis.orthonormalized(), source.origin)
+	frame.origin = center - frame.basis * spec.bounds.get_center()
+	var release_frame := frame
+	if whole:
+		release_frame = prop.full_size_pose()
+		frame = release_frame.translated(source.origin - prop.global_position)
+		center = frame * spec.bounds.get_center()
+	ghost.global_transform = frame
+	var unscale := frame * source.affine_inverse()
 	var originals: Array[Node3D] = []
 	for id in (prop.remaining_parts if whole else PackedStringArray([part])):
 		var original := prop.component_art(id)
 		if original:
 			var copy := original.duplicate() as Node3D
 			ghost.add_child(copy)
-			copy.global_transform = original.global_transform
+			copy.global_transform = unscale * original.global_transform
 			originals.append(original)
 			original.hide()
 	var direction := Basis(Vector3.UP, local_yaw) * Basis(Vector3.RIGHT, local_pitch) * Vector3.FORWARD
-	var center: Vector3 = ghost.global_transform * spec.bounds.get_center()
-	var offset := _throw_release_offset(actor, prop, ghost.global_transform, center, whole, direction)
+	var offset := _throw_release_offset(actor, prop, release_frame, center, whole, direction)
 	ghost.global_position += offset
 	center += offset
 	direction = _throw_direction(actor, prop, center, direction)
@@ -1394,7 +1403,7 @@ func input_command(command: Dictionary) -> void:
 		return
 	commands[id] = {"move": move.limit_length(), "yaw": fposmod(yaw, TAU), "pitch": clampf(pitch, -1.45, 1.45), "sprint": bool(command.get("sprint", false)), "jump": bool(command.get("jump", false)), "slide": bool(command.get("slide", false)), "plane_move": plane_move.limit_length(), "plane_yaw": fposmod(plane_yaw, TAU), "plane_pitch": clampf(plane_pitch, -PaperPlane.MAX_PITCH, PaperPlane.MAX_PITCH), "power_tool": bool(command.get("power_tool", false))}
 	var tick: Variant = command.get("input_tick", 0)
-	commands[id]["focus"] = bool(command.get("focus", false))
+	commands[id]["block"] = bool(command.get("block", false))
 	commands[id]["input_tick"] = maxi(tick, 0) if tick is int else 0
 	var edge: Variant = command.get("jump_tick", -1)
 	if edge is int and edge > 0 and edge <= commands[id].input_tick and commands[id].input_tick - edge <= 6:
@@ -1425,7 +1434,7 @@ func _physics_process(delta: float) -> void:
 		input.power_tool = Input.is_action_pressed("attack") or (touch and touch.held("attack"))
 		var flying := roof.pilot == local_id
 		# Keep the original secondary binding so saved mouse/controller remaps still work.
-		input.focus = (Input.is_action_pressed("charged_throw") or (touch and touch.held("charged_throw"))) and not flying and not planes.has(local_id)
+		input.block = (Input.is_action_pressed("charged_throw") or (touch and touch.held("charged_throw"))) and not flying and not planes.has(local_id) and (not crane or crane.pilot != local_id)
 		if not flying and menu.toggle_sprint and Input.is_action_just_pressed("sprint"):
 			sprint_latched = not sprint_latched
 		for device in Input.get_connected_joypads():
@@ -1582,6 +1591,7 @@ func _movement_changed(input: Dictionary) -> bool:
 		or input.get("sprint", false) != last_sent_input.get("sprint", false) \
 		or input.get("jump", false) != last_sent_input.get("jump", false) \
 		or input.get("power_tool", false) != last_sent_input.get("power_tool", false) \
+		or input.get("block", false) != last_sent_input.get("block", false) \
 		or input.get("slide", false) != last_sent_input.get("slide", false)
 
 
@@ -1591,6 +1601,8 @@ func _carry_movement(actor: RumbleActor, input: Dictionary) -> Dictionary:
 	if not shielding and not is_instance_valid(carried):
 		return input
 	var scale := LoadoutRules.SHIELD_MOVE_SCALE if shielding else Catalog.carry_speed_scale(carried.kind, carried.remaining_parts)
+	if is_instance_valid(carried) and carried.can_block() and actor.wants_block(input) and not planes.has(actor.actor_id):
+		scale *= 0.6
 	var limited := input.duplicate()
 	limited["move"] = Vector2(input.get("move", Vector2.ZERO)) * scale
 	if shielding or Catalog.is_heavy_hold(carried.kind, carried.remaining_parts):
@@ -1800,16 +1812,17 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			_hit_focus_boss(rifle_sight.get("collider"),id,RIFLE_DAMAGE)
 			var at: Vector3 = rifle_sight.get("position", origin + direction * 75.0)
 			var rifle_supply := _pickup_for(rifle_sight.get("collider")) if not rifle_sight.is_empty() else null
-			if rifle_supply and rifle_supply.holder_id != 0 and rifle_supply.holder_id != id:
-				var absorbed := _held_shield_impact(rifle_supply, rifle_supply.holder_id, id, 0.0, 0.0, "bullet", at)
-				if bool(absorbed.get("block", true)):
+			if rifle_supply and rifle_supply.blocking and rifle_supply.holder_id != id:
+				var holder_id := rifle_supply.holder_id
+				var absorbed := _held_shield_impact(rifle_supply, holder_id, id, 0.0, 0.0, "bullet", at)
+				if bool(absorbed.get("block", false)):
 					_broadcast("combat_event", ["rifle_fire", id, 0, at, "m16"])
 					return
 				# Light clutter loses a piece but does not stop the round; it reaches the holder.
-				var holder_actor: RumbleActor = actors.get(rifle_supply.holder_id)
+				var holder_actor: RumbleActor = actors.get(holder_id)
 				if holder_actor and _can_damage(holder_actor, id):
 					_damage(holder_actor, id, RIFLE_DAMAGE, direction * 4.0, "m16", at)
-				_broadcast("combat_event", ["rifle_fire", id, rifle_supply.holder_id, at, "m16"])
+				_broadcast("combat_event", ["rifle_fire", id, holder_id, at, "m16"])
 				return
 			var rifle_collider: Object = rifle_sight.get("collider")
 			var rifle_target := _actor_for(rifle_collider)
@@ -1926,15 +1939,18 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				charge = 0.0
 			var direction := actor.shot_direction() if component_id == "memo" else actor.get_aim_direction()
 			var source := prop.component_world_transform(component_id)
-			var release := Transform3D(source.basis, source * spec.bounds.get_center())
+			var release := Transform3D(source.basis.orthonormalized(), source * spec.bounds.get_center())
 			var whole := prop.throws_whole(component_id)
-			var offset := _throw_release_offset(actor, prop, source, release.origin, whole)
+			var frame := prop.full_size_pose() if whole else Transform3D(release.basis, release.origin - release.basis * spec.bounds.get_center())
+			if whole:
+				release.origin = frame * spec.bounds.get_center()
+			var offset := _throw_release_offset(actor, prop, frame, release.origin, whole)
 			release.origin += offset
 			direction = _throw_direction(actor, prop, release.origin, direction)
 			var inherited := prop.component_velocity(component_id)
 			if whole:
 				# Launch the same rigid body so every remaining book travels with it.
-				prop.drive_hold(prop.global_transform.translated(offset))
+				prop.drive_hold(frame.translated(offset))
 				_release_hold(id, false)
 				if not prop.wind_hit.is_connected(_wind_object_hit):
 					prop.wind_hit.connect(_wind_object_hit)
@@ -2256,7 +2272,7 @@ func _throw_direction(actor: RumbleActor, prop: RumblePickup, center: Vector3, d
 
 ## Detach at the physical component unless the grip has clipped or lagged
 ## behind. In tight quarters release near the holder and let physics hit the wall.
-func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, source: Transform3D, center: Vector3, whole: bool, aim := Vector3.ZERO) -> Vector3:
+func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, frame: Transform3D, center: Vector3, whole: bool, aim := Vector3.ZERO) -> Vector3:
 	var eye := actor.interaction_eye()
 	if aim.is_zero_approx():
 		aim = actor.get_aim_direction()
@@ -2265,7 +2281,6 @@ func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, source: Trans
 	var excluded := prop.collision_rids()
 	var space := get_world_3d().direct_space_state
 	var chest := actor.global_position + Vector3.UP * 1.2
-	var frame := prop.global_transform if whole else source
 	var candidates: Array[Vector3] = [center, chest + aim * 0.35, chest, chest - aim * 0.4, eye]
 	var raised: Array[Vector3] = []
 	var parapet_span := 0.0
@@ -2295,9 +2310,8 @@ func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, source: Trans
 
 
 func _hold_pose(actor: RumbleActor, prop: RumblePickup) -> Transform3D:
-	if is_shielding(actor):
-		return prop.shield_pose(actor.global_position, actor.aim_yaw)
-	return prop.grip_pose(actor.global_position + Vector3.UP * 1.2, actor.aim_yaw, actor.aim_pitch, float(hold_lift.get(actor.actor_id, 0.0)), actor.focus_amount)
+	return prop.carry_pose(actor.global_position + Vector3.UP * 1.2, actor.aim_yaw, actor.aim_pitch,
+		float(hold_lift.get(actor.actor_id, 0.0)), actor.guard_amount if prop.can_block() else 0.0, is_shielding(actor))
 
 
 ## True when this employee has this item's upgrade.
@@ -2307,6 +2321,12 @@ func uses_alt(id: int, kind: String) -> bool:
 
 func is_shielding(actor: RumbleActor) -> bool:
 	return actor.weapon_kind in LoadoutRules.SHIELD_KINDS and actor.health > 0.0 and uses_alt(actor.actor_id, actor.weapon_kind)
+
+
+func is_blocking(actor: RumbleActor) -> bool:
+	var prop := actor._rig.held_pickup
+	return phase in ["running", "overtime"] and actor.health > 0.0 and is_instance_valid(prop) \
+		and prop.holder_id == actor.actor_id and (is_shielding(actor) or (actor.blocking and prop.can_block()))
 
 
 func keyboard_keys_left(actor: RumbleActor) -> int:
@@ -2321,7 +2341,7 @@ func _fire_keyboard(actor: RumbleActor, prop: RumblePickup, count: int, now: flo
 	var first_key := prop.remaining_parts[0]
 	var first_source := prop.component_world_transform(first_key)
 	var first_origin: Vector3 = first_source * Catalog.component(prop.kind, first_key).bounds.get_center()
-	var release := _throw_release_offset(actor, prop, first_source, first_origin, false)
+	var release := _throw_release_offset(actor, prop, Transform3D(first_source.basis.orthonormalized(), first_source.origin), first_origin, false)
 	first_origin += release
 	var origin := first_origin
 	var direction := _throw_direction(actor, prop, first_origin, actor.get_aim_direction())
@@ -2417,7 +2437,7 @@ func _shield_hit(target: RumbleActor, attacker: int, at: Vector3) -> void:
 
 ## A raised Riot Shield stops hits arriving from in front of its holder.
 func _shield_blocks(target: RumbleActor, source: Vector3) -> bool:
-	if not is_shielding(target):
+	if not is_shielding(target) or not is_blocking(target):
 		return false
 	var toward := source - target.global_position
 	toward.y = 0.0
@@ -2629,6 +2649,7 @@ func _take_hold(actor: RumbleActor, prop: RumblePickup) -> void:
 	pickup_returns.erase(prop.pickup_id)
 	actor.set_meta("physical_hold", true)
 	actor.set_weapon(prop.kind, prop.remaining_parts)
+	prop.blocking = is_blocking(actor)
 	actor._world_carry.visible = false
 	actor._view_carry.visible = false
 	_settle_supported_props(prop)
@@ -2710,7 +2731,7 @@ func _clear_release(actor: RumbleActor, prop: RumblePickup, pose: Transform3D) -
 
 func _can_drop_held(actor: RumbleActor) -> bool:
 	var prop: RumblePickup = pickups.get(int(held_bodies.get(actor.actor_id, -1)))
-	if not prop or (not prop.carry_blocked and _clear_release(actor, prop, prop.global_transform)):
+	if not prop or (not prop.carry_blocked and _clear_release(actor, prop, prop.full_size_pose())):
 		return true
 	_action_notice(actor.actor_id, "There is no room to drop this here.")
 	return false
@@ -2724,8 +2745,12 @@ func _release_hold(id: int, check_clearance: bool = true) -> void:
 	var actor: RumbleActor = actors.get(id)
 	held_bodies.erase(id)
 	if prop:
-		if check_clearance and multiplayer.is_server() and actor and prop.available and not prop.remaining_parts.is_empty() and (prop.carry_blocked or not _clear_release(actor, prop, prop.global_transform)):
-			_release_blocked_prop(actor, prop)
+		if check_clearance and multiplayer.is_server() and actor and prop.available and not prop.remaining_parts.is_empty():
+			var pose := prop.full_size_pose()
+			if prop.carry_blocked or not _clear_release(actor, prop, pose):
+				_release_blocked_prop(actor, prop)
+			else:
+				prop.drive_hold(pose)
 		prop.end_hold()
 		if prop.dynamic_drop:
 			drop_expirations[prop.pickup_id] = _now() + 60.0
@@ -2764,6 +2789,7 @@ func _drive_holds(delta: float = 0.0) -> void:
 		if not actor or not prop or actor.health <= 0.0 or not prop.available or prop.remaining_parts.is_empty():
 			_release_hold(id)
 			continue
+		prop.blocking = is_blocking(actor)
 		var lift := 0.0
 		if not is_shielding(actor):
 			var target := _charge_fraction(float(charge_starts[id])) if charge_starts.has(id) else 0.0
@@ -2994,7 +3020,7 @@ func _break_piece(prop: RumblePickup, id: String, scatter := Vector3.ZERO) -> vo
 		return
 	var descriptor := Catalog.component(prop.kind, id)
 	var source := prop.component_world_transform(id)
-	var pose := Transform3D(source.basis, source * descriptor.bounds.get_center())
+	var pose := Transform3D(source.basis.orthonormalized(), source * descriptor.bounds.get_center())
 	var motion := prop.linear_velocity + prop.angular_velocity.cross(pose.origin - prop.global_transform * prop.center_of_mass)
 	var angular := prop.angular_velocity
 	var parts := prop.remaining_parts.duplicate()
@@ -3247,7 +3273,10 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 	if phase not in ["running", "overtime"] or not is_instance_valid(shot) or not shot.armed or shot.kind in Catalog.DESK_GRENADES:
 		return
 	var supply := _pickup_for(collider)
-	if supply and supply.holder_id != 0 and actors.has(supply.holder_id) and supply.holder_id != shot.owner_id:
+	if supply and supply.holder_id != 0:
+		var holder: RumbleActor = actors.get(supply.holder_id)
+		if not holder or holder.actor_id == shot.owner_id or not is_blocking(holder):
+			return
 		# A carried object absorbs the hit first. Rockets still detonate, but the
 		# holder only takes the fraction that penetrates the furniture.
 		var shielded := supply.holder_id
@@ -3373,7 +3402,7 @@ func _detonate_memo(shot: RumbleProjectile, at: Vector3, shielded_id: int = 0, p
 		if force > 0 and _line_clear(at, center):
 			if not _can_damage(actor, shot.owner_id):
 				continue
-			# Nearby holders still absorb part of the blast with whatever they carry.
+			# A guard can absorb part of a nearby blast.
 			var blast := force
 			if held_bodies.has(actor.actor_id):
 				blast *= _shielded_blast(actor, at)
@@ -3444,7 +3473,7 @@ func _block_thrown_shot(supply: RumblePickup, holder: RumbleActor, shot: RumbleP
 ## penetration for their subsequent blast.
 func _held_shield_impact(supply: RumblePickup, holder_id: int, attacker_id: int, hit_mass: float, speed: float, hit_class: String, at: Vector3, damage: float = 0.0, knockback: float = 0.0, weapon := "impact") -> Dictionary:
 	var holder: RumbleActor = actors.get(holder_id)
-	if not holder or not is_instance_valid(supply):
+	if not holder or not is_instance_valid(supply) or not is_blocking(holder):
 		return {}
 	var absorbed := supply.shield_absorb(hit_mass, speed, hit_class)
 	if is_shielding(holder) and hit_class == "impact" and int(absorbed.parts) < 1:
@@ -3479,7 +3508,7 @@ func _apply_shield_damage(supply: RumblePickup, _holder: RumbleActor, absorbed: 
 ## loses a piece. Returns the fraction of blast damage that reaches the holder.
 func _shielded_blast(target: RumbleActor, at: Vector3) -> float:
 	var supply: RumblePickup = pickups.get(int(held_bodies.get(target.actor_id, -1)))
-	if not supply or supply.holder_id != target.actor_id:
+	if not supply or supply.holder_id != target.actor_id or not is_blocking(target):
 		return 1.0
 	var absorbed := supply.shield_absorb(0.0, 0.0, "blast")
 	_apply_shield_damage(supply, target, absorbed)

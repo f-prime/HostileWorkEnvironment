@@ -153,7 +153,8 @@ var _action_left: float = 0.0
 var _action_duration: float = 0.38
 var _charge_elapsed: float = 0.0
 var _charge_pose: float = 0.0
-var focus_amount := 0.0
+var blocking := false
+var guard_amount := 0.0
 var _impact: float = 0.0
 var _camera_gait_speed := 0.0
 var _launcher_kick := 0.0
@@ -232,9 +233,8 @@ func simulate(delta: float, input: Dictionary) -> void:
 	if delta <= 0.0 or not is_inside_tree():
 		return
 	aim_yaw = float(input.get("yaw", aim_yaw))
-	var focusing := bool(input.get("focus", false)) and health > 0.0 and not (piloting or riding or at_workstation or bool(input.get("plane_control", false)))
-	var focus_rate := 6.3 if focusing else 6.0
-	focus_amount = move_toward(focus_amount, 1.0 if focusing else 0.0, delta * focus_rate)
+	blocking = wants_block(input)
+	guard_amount = move_toward(guard_amount, 1.0 if blocking else 0.0, delta * 9.0)
 	aim_pitch = clampf(float(input.get("pitch", aim_pitch)), -1.45, 1.45)
 	rotation.y = aim_yaw
 	if is_instance_valid(camera):
@@ -633,6 +633,11 @@ func leave_workstation(chair: Vector3) -> void:
 	_rig.set_authoritative(simulation_enabled)
 
 
+func wants_block(input: Dictionary) -> bool:
+	return bool(input.get("block", false)) and health > 0.0 \
+		and not (piloting or riding or at_workstation or grapple_holder or grapple_target or bool(input.get("plane_control", false)))
+
+
 func reset_at(pos: Vector3) -> void:
 	swimming = false
 	play_surface = ""
@@ -651,7 +656,8 @@ func reset_at(pos: Vector3) -> void:
 	_action = ""
 	_charge_elapsed = 0.0
 	_charge_pose = 0.0
-	focus_amount = 0.0
+	blocking = false
+	guard_amount = 0.0
 	remove_meta("charging")
 	remove_meta("charge_progress")
 	_impact = 0.0
@@ -933,15 +939,14 @@ func _process(delta: float) -> void:
 			if not simulation_enabled:
 				held.local_grip = true
 				var anchor := _camera_position - Vector3.UP * 0.33
-				var pose := held.shield_pose(global_position, aim_yaw) if bool(get_meta("shielding", false)) else held.grip_pose(anchor, aim_yaw, aim_pitch, _charge_pose, focus_amount)
+				var pose := held.carry_pose(anchor, aim_yaw, aim_pitch, _charge_pose,
+					guard_amount if held.can_block() else 0.0, bool(get_meta("shielding", false)))
 				held.drive_clear_hold(pose, anchor)
 			held.pose_clear_art(Basis.from_euler(Vector3(aim_pitch, aim_yaw, 0.0), EULER_ORDER_YXZ) * offset)
 		# Feedback never modifies authoritative aim, and settles to the exact aim pose.
 		camera.rotation = Vector3(aim_pitch, aim_yaw, sin(_impact * 15.0) * _impact * 0.025 * motion)
 		var standard_fov := clampf(_base_fov + maxf(_camera_gait_speed - WALK_SPEED, 0.0) * 1.1 * motion, 60.0, 120.0)
-		var target_fov := lerpf(standard_fov, _base_fov * 0.8, focus_amount)
-		var fov_rate := 8.4 if focus_amount > 0.0 and target_fov < camera.fov else 8.0
-		camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-delta * fov_rate))
+		camera.fov = lerpf(camera.fov, standard_fov, 1.0 - exp(-delta * 8.0))
 		_view.position = Vector3(0.0, 0.0, _impact * 0.045) * motion
 		_view.rotation = Vector3(_launcher_kick * motion, 0, 0)
 		_launcher_kick = move_toward(_launcher_kick, 0.0, delta * 0.45)

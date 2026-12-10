@@ -94,7 +94,8 @@ func bindings(standings_key: Key) -> void:
 		for event: InputEvent in InputMap.action_get_events(action):
 			found = found or (event is InputEventMouseButton and event.button_index == button)
 		check(found, "InputMap mouse binding: " + action)
-	check("LMB TAP TO THROW" in game.ui._weapon_hint.text and "HOLD RMB TO AIM" in game.ui._weapon_hint.text, "HUD reflects throw and aim bindings")
+	check("LMB TAP TO THROW" in game.ui._weapon_hint.text and "HOLD RMB TO BLOCK" in game.ui._weapon_hint.text, "HUD reflects throw and block bindings")
+	check(game.menu._action_label("charged_throw") == "Hold to block", "settings show the block binding")
 	var slide_button := InputEventJoypadButton.new()
 	slide_button.button_index = JOY_BUTTON_B
 	slide_button.pressed = true
@@ -212,7 +213,7 @@ func _run() -> void:
 	serial = game.projectile_serial
 	mouse(MOUSE_BUTTON_RIGHT, true)
 	await wait_real(0.55)
-	check(absf(actor.camera.fov - actor._base_fov * 0.8) < 1.0 and not game.charge_starts.has(1), "RMB narrows FOV by 20% without charging")
+	check(absf(actor.camera.fov - actor._base_fov) < 1.0 and game.is_blocking(actor) and not game.charge_starts.has(1), "RMB blocks without zooming or charging")
 	motion(Vector2(18, -32))
 	await process_frame
 	var sight := Basis(Vector3.UP, game.local_yaw) * Basis(Vector3.RIGHT, game.local_pitch) * Vector3.FORWARD
@@ -233,14 +234,14 @@ func _run() -> void:
 	while Time.get_ticks_msec() < recovery_end:
 		await RenderingServer.frame_post_draw
 		max_aim_error = maxf(max_aim_error, sight.angle_to(-actor.camera.global_basis.z))
-	check(max_aim_error < deg_to_rad(0.1), "focused release and recoil preserve rendered aim (error %.2f degrees)" % rad_to_deg(max_aim_error))
-	check(actor.focus_amount == 1.0, "throwing leaves held focus active")
+	check(max_aim_error < deg_to_rad(0.1), "throwing and recoil preserve rendered aim (error %.2f degrees)" % rad_to_deg(max_aim_error))
+	check(game.is_blocking(actor) and actor.guard_amount == 1.0, "throwing leaves a held block active")
 	ammo = actor.ammo
 	serial = game.projectile_serial
 	mouse(MOUSE_BUTTON_LEFT, true)
 	mouse(MOUSE_BUTTON_RIGHT, false)
 	await wait_real(0.6)
-	check(absf(actor.camera.fov - actor._base_fov) < 1.0 and game.projectile_serial == serial, "releasing focus restores normal FOV without firing")
+	check(not game.is_blocking(actor) and actor.guard_amount == 0.0 and game.projectile_serial == serial, "releasing RMB lowers the guard without firing")
 	check(game.charge_starts.has(1), "second charge accepted after real recovery")
 	key(KEY_ESCAPE, true)
 	key(KEY_ESCAPE, false)

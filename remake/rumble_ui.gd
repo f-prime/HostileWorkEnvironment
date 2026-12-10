@@ -27,7 +27,7 @@ const ORANGE := Color("763f48")
 const RULE := Color("b4ac98")
 const MAP_INK := Color("37332f")
 const MAP_PAPER := Color("ece7d8")
-const THROW_HINT := "%s TAP TO THROW / HOLD TO CHARGE\nHOLD %s TO AIM"
+const THROW_HINT := "%s TAP TO THROW / HOLD TO CHARGE\nHOLD %s TO BLOCK"
 
 var name_input: LineEdit
 
@@ -44,7 +44,7 @@ var _board_controls: Label
 var _weapon_hint: Label
 var _heavy_cue: Label
 var _attack_binding := "LMB"
-var _charge_binding := "RMB"
+var _secondary_binding := "RMB"
 ## True after the last input came from a controller; prompts then show Xbox buttons.
 var using_controller := false
 var _connect_buttons: Array[Button] = []
@@ -684,7 +684,7 @@ func _refresh_bindings() -> void:
 	if menu != null and not menu.is_connected("settings_changed", _refresh_bindings):
 		menu.connect("settings_changed", _refresh_bindings)
 	_attack_binding = _binding("attack", "LMB")
-	_charge_binding = _binding("charged_throw", "RMB")
+	_secondary_binding = _binding("charged_throw", "RMB")
 	var shove := _binding("shove", "F")
 	var grab := _binding("interact", "E")
 	var review := _binding("scoreboard", "TAB")
@@ -696,7 +696,7 @@ func _refresh_bindings() -> void:
 	_lobby_controls.text = "%s move     %s jump     %s killstreak / shove" % [movement, _binding("jump", "SPACE"), shove]
 	_hud_controls.text = "%s GRAB / DROP     %s KILLSTREAK / SHOVE     %s REVIEW" % [grab, shove, review]
 	_board_controls.text = "%s / BACK TO WORK" % review
-	_weapon_hint.text = THROW_HINT % [_attack_binding, _charge_binding]
+	_weapon_hint.text = THROW_HINT % [_attack_binding, _secondary_binding]
 
 
 func _bar(parent: Node, maximum: float) -> ProgressBar:
@@ -1374,7 +1374,7 @@ func update_hud(state: Dictionary) -> void:
 	elif charge >= 1.0:
 		_weapon_hint.text = "READY: POWER THROW\nRELEASE ONE PART"
 	else:
-		_weapon_hint.text = THROW_HINT % [_attack_binding, _charge_binding]
+		_weapon_hint.text = THROW_HINT % [_attack_binding, _secondary_binding]
 	var gusts := int(state.get("gusts_left", -1))
 	if gusts >= 0:
 		_next_part.text = ""
@@ -1386,7 +1386,7 @@ func update_hud(state: Dictionary) -> void:
 	if not pilot_status.is_empty():
 		_weapon.text = "Gunship"
 		_next_part.text = pilot_status
-		_weapon_hint.text = "MOVE TO FLY / %s LEFT / %s RIGHT" % [_attack_binding, _charge_binding] if using_controller else "WASD FLY / LMB LEFT / RMB RIGHT"
+		_weapon_hint.text = "MOVE TO FLY / %s LEFT / %s RIGHT" % [_attack_binding, _secondary_binding] if using_controller else "WASD FLY / LMB LEFT / RMB RIGHT"
 		_status_strip.hide()
 		var reload := clampf(float(state.get("missile_reload", 0.0)), 0.0, 1.0)
 		_charge.value = 1.0 - reload

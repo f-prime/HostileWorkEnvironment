@@ -5,7 +5,7 @@ signal action(name: String, pressed: bool)
 signal look(delta: Vector2)
 signal interrupted
 
-const LABELS := {"attack":"Throw", "charged_throw":"Aim", "interact":"Grab", "jump":"Jump", "slide":"Crouch", "shove":"Special", "menu":"Start", "scoreboard":"Select", "back":"Back", "place_shield":"Place", "sprint":"Sprint"}
+const LABELS := {"attack":"Throw", "charged_throw":"Block", "interact":"Grab", "jump":"Jump", "slide":"Crouch", "shove":"Special", "menu":"Start", "scoreboard":"Select", "back":"Back", "place_shield":"Place", "sprint":"Sprint"}
 const FACE := {"sprint":"△", "slide":"○", "jump":"×", "interact":"□"}
 const FACE_COLORS := {"sprint":Color("#80e6b5"), "slide":Color("#ffa190"), "jump":Color("#96c5ff"), "interact":Color("#ffafd9")}
 const SHOULDERS := {"attack":"R2", "charged_throw":"L2", "shove":"R1", "place_shield":"L1"}

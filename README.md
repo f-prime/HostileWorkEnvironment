@@ -88,7 +88,7 @@ On the host, use `readlink /opt/hwe/current` to see the deployed revision, `jour
 - Face your monitor and press **Interact** to use it. **Slacquer → #general** opens first; **Powerups** lets you spend your two credits. **Esc / B** returns to free look and keeps your draft. At zero you stand beside your chair. Late arrivals during regulation spawn on the main floor; after the recap everyone returns to their desks.
 - A KO earns 100 points. A non-killer who dealt at least 40 HP since the victim’s last heal or respawn earns 25 assist points. The scoreboard ranks by points and shows KOs, assists, and deaths. A positive tied lead at time expiry triggers up to thirty seconds of overtime.
 - Players are always physical: eleven rigid bodies and ten limited joints form a force-driven active ragdoll. A KO disables its motors for three seconds, then resets the same bodies, not a separate corpse.
-- Every throw detaches the next authored piece at its actual physical source pose with inherited point velocity. A quick tap throws immediately; holding left mouse for 0.15 seconds starts a charge, and release throws at up to full power 0.5 seconds later. A tap that lands during recovery queues one normal throw. Hold right mouse for a slightly zoomed aiming view; release to return to hip throwing. Full-size rigid-body projectiles tumble, bounce, and remain as recoverable, disarmed debris when resting, with a 25-second lifetime. Tap Attack to fire one keyboard key, or charge and release to fire up to ten at once. The empty keyboard throws normally.
+- Every throw detaches the next authored piece at its physical source with inherited point velocity. A quick tap throws immediately; holding left mouse for 0.15 seconds starts a charge, and release throws at up to full power 0.5 seconds later. A tap that lands during recovery queues one normal throw. Hold right mouse to block with an equipped prop. Blocking slows you, and heavier incoming throws can still deal reduced damage. The Riot Shield blocks automatically. Oversized props shrink while carried and return to full size when thrown or dropped. Rigid-body projectiles tumble, bounce, and remain as recoverable, disarmed debris when resting, with a 25-second lifetime. Tap Attack to fire one keyboard key, or charge and release to fire up to ten at once. The empty keyboard throws normally.
 - Grab office furnishings and landscaping from 438 authored assemblies. Your hands and carried items stop you from walking into walls or furniture and stay visible on contact. You can run over spent debris and still pick it up. Dropping releases the same object under gravity when there is room.
 - Shove nearby rivals at close range.
 - The unkillable Floor Manager patrols during rounds and sweeps up settled dropped furniture and disarmed debris, leaving objectives and reserved power tools available.
@@ -125,7 +125,7 @@ Default controller labels use the Xbox/Godot convention; physical labels vary by
 | Grab / drop / swap / enter door / board or exit helicopter | `E` | X |
 | Tap to throw / hold 0.15 s then charge, release to throw / fire the helicopter’s left pod | Left mouse | Right trigger |
 | Activate killstreak (otherwise shove) | `F` | Right shoulder |
-| Hold to aim / fire the helicopter’s right pod | Right mouse | Left trigger |
+| Hold to block / fire the helicopter’s right pod | Right mouse | Left trigger |
 | Shove fallback | Left mouse when empty-handed | Right shoulder when no streak is banked |
 | Hold review | `Tab` | Back / View |
 | Menu | `Esc` | Start / Menu |

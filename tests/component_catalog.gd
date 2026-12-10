@@ -80,17 +80,14 @@ func _initialize() -> void:
 func check_carry_poses() -> void:
 	for kind in Catalog.kinds():
 		var ids := Catalog.component_ids(kind)
-		var bounds := Catalog.assembly_bounds(kind, ids)
+		var scale := Catalog.held_scale(kind, ids)
+		var bounds := Transform3D(Basis.from_scale(Vector3.ONE * scale), Vector3.ZERO) * Catalog.assembly_bounds(kind, ids)
 		for yaw in [0.0, 0.9, -1.7, 2.6]:
 			for pitch in [-1.2, 0.0, 1.2]:
 				for lift in [0.0, 1.0]:
 					var anchor := Vector3(0, 1.2, 0)
-					var pose := Catalog.hold_pose(kind, ids, anchor, yaw, pitch, lift)
+					var pose := Catalog.hold_pose(kind, ids, anchor, yaw, pitch, lift, scale)
 					var eye := anchor + Vector3.UP * 0.33
-					var focused := Catalog.hold_pose(kind, ids, anchor, yaw, pitch, lift, 1.0)
-					var sight := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
-					var sight_center := sight.inverse() * (focused * bounds.get_center() - eye)
-					check(absf(sight_center.x) < 0.001 and sight_center.y < 0.0, "%s focuses below reticle" % kind)
 					var forward := Basis(Vector3.UP, yaw) * Vector3(0, 0, -1)
 					var right := Basis(Vector3.UP, yaw) * Vector3.RIGHT
 					var clear := true
@@ -115,11 +112,12 @@ func check_carry_grip() -> void:
 		if kind == "rpg":
 			continue
 		var ids := Catalog.component_ids(kind)
-		var bounds := Catalog.assembly_bounds(kind, ids)
+		var scale := Catalog.held_scale(kind, ids)
+		var bounds := Transform3D(Basis.from_scale(Vector3.ONE * scale), Vector3.ZERO) * Catalog.assembly_bounds(kind, ids)
 		for yaw in [0.0, 0.9, -1.7, 2.6]:
 			for pitch in [-1.2, 0.0, 1.2]:
 				var anchor := Vector3(0, 1.2, 0)
-				var pose := Catalog.hold_pose(kind, ids, anchor, yaw, pitch, 0.0)
+				var pose := Catalog.hold_pose(kind, ids, anchor, yaw, pitch, 0.0, scale)
 				var palm := anchor + Vector3.UP * 0.33 \
 					+ Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Catalog.HOLD_PALM
 				var local := pose.affine_inverse() * palm

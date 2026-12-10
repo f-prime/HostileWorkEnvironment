@@ -111,6 +111,7 @@ func _run() -> void:
 
 	# An incoming shot hitting the held prop confirms a block without a hitmarker.
 	var shield = await arm(actor, "chair")
+	actor.blocking = true
 	game.ui._crosshair.clear()
 	game.audio.stop_all()
 	before_audio = game.audio.events_played
@@ -139,6 +140,7 @@ func _run() -> void:
 
 	# A heavy component overmatches a small prop without dealing its full damage.
 	var light_shield = await arm(actor, "phone")
+	actor.blocking = true
 	game.ui._crosshair.clear()
 	actor.protected_until = 0.0
 	at = light_shield.global_position

@@ -409,6 +409,8 @@ func held_shield(actor: Node) -> void:
 	game._take_hold(actor, chair)
 	game._drive_holds()
 	await wait_real(0.15)
+	actor.blocking = true
+	game._drive_holds()
 	for member: RigidBody3D in [chair] + chair._bodies.values():
 		check(member.collision_layer == RumbleProjectile.SHIELD_LAYER and member.collision_mask == RumbleProjectile.FLIGHT_LAYER, "held object only collides with projectiles")
 	var before := chair.remaining_parts.size()
@@ -433,6 +435,7 @@ func held_shield(actor: Node) -> void:
 		game._take_hold(actor, prop)
 		game._drive_holds()
 		await wait_real(0.1)
+		actor.blocking = true
 		var hp: float = actor.health
 		game.projectile_serial += 1
 		var rocket: RumbleProjectile = game._spawn_shot(game.projectile_serial, -1, "rpg", "memo", 1.0,

@@ -44,6 +44,12 @@ var planted: bool = false
 ## Owner whose planted shield is cleared on respawn.
 var planted_by: int = 0
 var carry_blocked := false
+var hold_scale := 1.0
+var blocking := false:
+	set(value):
+		if blocking != value:
+			blocking = value
+			_update_collision_filters()
 var home_position := Vector3.ZERO
 var holder_id: int = 0:
 	set(value):
@@ -56,6 +62,8 @@ var holder_id: int = 0:
 			physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF if value != 0 else PHYSICS_INTERPOLATION_MODE_INHERIT
 			reset_physics_interpolation()
 			if is_node_ready():
+				_apply_hold_scale()
+				blocking = false
 				_update_collision_filters()
 				_apply_highlight()
 var simulation_enabled: bool = true:
@@ -72,6 +80,7 @@ var _model: Node3D
 var _grip_meshes: Array[MeshInstance3D] = []
 var _model_kind := ""
 var _shapes: Array[CollisionShape3D] = []
+var _base_shapes: Dictionary = {}
 var _bodies: Dictionary = {}
 var _joints: Dictionary = {}
 var _exclusions: Array[RID] = []
@@ -153,6 +162,7 @@ func _refresh_geometry() -> void:
 	for shape in _shapes:
 		shape.free()
 	_shapes.clear()
+	_base_shapes.clear()
 	if is_instance_valid(_model):
 		_model.free()
 	_grip_meshes.clear()
@@ -211,6 +221,7 @@ func _refresh_geometry() -> void:
 		shape.set_meta("component_id", descriptor.component_id)
 		var body: RigidBody3D = _bodies.get(str(descriptor.component_id), self)
 		body.add_child(shape)
+		_base_shapes[shape] = descriptor
 		if body == self:
 			_shapes.append(shape)
 	if not articulated.is_empty():
@@ -242,7 +253,43 @@ func _refresh_geometry() -> void:
 		var previous: Dictionary = old_state.get("joints", {}).get(articulated, {})
 		if not previous.is_empty():
 			_write_state(_bodies[articulated], previous)
+	_apply_hold_scale()
 	_apply_availability()
+
+
+func _apply_hold_scale() -> void:
+	var next_scale := Catalog.held_scale(kind, remaining_parts) if holder_id != 0 else 1.0
+	var ratio := next_scale / hold_scale
+	hold_scale = next_scale
+	_model.scale = Vector3.ONE * hold_scale
+	for id: String in _bodies:
+		var body: RigidBody3D = _bodies[id]
+		if not is_equal_approx(ratio, 1.0):
+			body.global_position = global_position + (body.global_position - global_position) * ratio
+		var art := body.get_node(NodePath(id)) as Node3D
+		art.scale = Vector3.ONE * hold_scale
+	for shape: CollisionShape3D in _base_shapes:
+		var base: Dictionary = _base_shapes[shape]
+		var pose: Transform3D = base.transform
+		pose.origin *= hold_scale
+		shape.transform = pose
+		if hold_scale == 1.0:
+			shape.shape = base.shape
+			continue
+		# Keep the rigid bodies and shape bases at their authored scale.
+		# Resize a private resource so catalog shapes still spawn at full size.
+		var scaled: Shape3D = base.shape.duplicate()
+		if scaled is BoxShape3D:
+			scaled.size *= hold_scale
+		elif scaled is CylinderShape3D:
+			scaled.radius *= hold_scale
+			scaled.height *= hold_scale
+		elif scaled is ConvexPolygonShape3D:
+			var points: PackedVector3Array = scaled.points
+			for index in points.size():
+				points[index] *= hold_scale
+			scaled.points = points
+		shape.shape = scaled
 
 
 func set_available(value: bool) -> void:
@@ -272,7 +319,7 @@ func _apply_availability() -> void:
 func _update_collision_filters() -> void:
 	var usable := available and not remaining_parts.is_empty()
 	var solid := usable and holder_id == 0
-	var held := usable and holder_id != 0
+	var held := usable and holder_id != 0 and blocking
 	var layer := RumbleProjectile.DEBRIS_LAYER if walk_through else 4
 	var mask := CARRY_SOLIDS | RumbleProjectile.FLIGHT_LAYER if walk_through else 15
 	if wind_owner != 0:
@@ -340,8 +387,25 @@ func pose_art(world_offset: Vector3) -> void:
 		art.position = body.global_basis.inverse() * world_offset
 
 
-func grip_pose(anchor: Vector3, yaw: float, pitch: float, lift: float = 0.0, focus: float = 0.0) -> Transform3D:
-	return Catalog.hold_pose(kind, remaining_parts, anchor, yaw, pitch, lift, focus)
+func grip_pose(anchor: Vector3, yaw: float, pitch: float, lift: float = 0.0) -> Transform3D:
+	return Catalog.hold_pose(kind, remaining_parts, anchor, yaw, pitch, lift, hold_scale)
+
+
+func carry_pose(anchor: Vector3, yaw: float, pitch: float, lift: float, guard: float, riot_shield: bool) -> Transform3D:
+	if riot_shield:
+		return shield_pose(anchor - Vector3.UP * 1.2, yaw, hold_scale)
+	var carry := grip_pose(anchor, yaw, pitch, lift)
+	if guard <= 0.0:
+		return carry
+	var facing := Basis(Vector3.UP, yaw)
+	var bounds := Transform3D(Basis.from_scale(Vector3.ONE * hold_scale), Vector3.ZERO) * Catalog.assembly_bounds(kind, remaining_parts)
+	var basis := facing
+	# Bring flat props up face-first rather than presenting their narrow edge.
+	if bounds.size.y < minf(bounds.size.x, bounds.size.z):
+		basis *= Basis(Vector3.RIGHT, PI / 2.0)
+	var depth := (basis.inverse() * facing.z).abs().dot(bounds.size) * 0.5
+	var center := anchor + Vector3.UP * (0.12 + sin(pitch) * 0.38) - facing.z * (0.5 + depth)
+	return carry.interpolate_with(Transform3D(basis, center - basis * bounds.get_center()), guard)
 
 
 ## Follow a remaining piece's rendered surface, including art offsets and hinges.
@@ -374,13 +438,19 @@ func shield_absorb(hit_mass: float, speed: float, hit_class: String) -> Dictiona
 	return Catalog.shield_absorb(kind, remaining_parts, hit_mass, speed, hit_class)
 
 
+func can_block() -> bool:
+	return available and holder_id != 0 and not remaining_parts.is_empty() \
+		and not Catalog.FOOD.has(kind) and kind not in Catalog.DESK_GRENADES \
+		and kind not in Catalog.OBJECTIVE_ITEMS and kind not in ["rpg", "leaf_blower", "chainsaw"]
+
+
 ## Riot Shield: the top stands upright across the chest, legs pointing outward.
-func shield_pose(origin: Vector3, yaw: float) -> Transform3D:
+func shield_pose(origin: Vector3, yaw: float, scale: float = 1.0) -> Transform3D:
 	var bounds := Catalog.assembly_bounds(kind, remaining_parts)
 	var facing := Basis(Vector3.UP, yaw)
 	var basis := facing * Basis(Vector3.RIGHT, PI / 2.0)
 	var center := origin + Vector3.UP * 1.1 - facing.z * 0.95
-	return Transform3D(basis, center - basis * bounds.get_center())
+	return Transform3D(basis, center - basis * (bounds.get_center() * scale))
 
 
 func drive_hold(target: Transform3D) -> void:
@@ -454,27 +524,37 @@ func pose_clear_art(offset: Vector3) -> void:
 
 
 func _carry_bounds() -> AABB:
-	var bounds := Catalog.assembly_bounds(kind, remaining_parts)
+	var scale_transform := Transform3D(Basis.from_scale(Vector3.ONE * hold_scale), Vector3.ZERO)
+	var bounds := scale_transform * Catalog.assembly_bounds(kind, remaining_parts)
 	for id: String in _bodies:
 		var relative: Transform3D = global_transform.affine_inverse() * _bodies[id].global_transform
-		bounds = bounds.merge(relative * Catalog.component(kind, id).bounds)
+		bounds = bounds.merge(relative * scale_transform * Catalog.component(kind, id).bounds)
 	var size := bounds.size + Vector3.ONE * 0.024
 	if not _carry_shape.size.is_equal_approx(size):
 		_carry_shape.size = size
 	return bounds
 
 
+## Full-size root placement that keeps the assembly centered on the carried art.
+func full_size_pose() -> Transform3D:
+	var center := Catalog.assembly_bounds(kind, remaining_parts).get_center()
+	return global_transform.translated(global_basis * (center * (hold_scale - 1.0)))
+
+
 func release_is_clear(pose: Transform3D) -> bool:
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.collision_mask = CARRY_SOLIDS | 2 | RumbleProjectile.FLIGHT_LAYER
 	query.exclude = collision_rids()
-	var change := pose * global_transform.affine_inverse()
 	var space := get_world_3d().direct_space_state
-	for shape in _shapes:
+	for shape: CollisionShape3D in _base_shapes:
 		if shape.disabled:
 			continue
-		query.shape = shape.shape
-		query.transform = change * shape.global_transform
+		var base: Dictionary = _base_shapes[shape]
+		var body: RigidBody3D = shape.get_parent()
+		var relative := global_transform.affine_inverse() * body.global_transform
+		relative.origin /= hold_scale
+		query.shape = base.shape
+		query.transform = pose * relative * base.transform
 		if not space.intersect_shape(query, 1).is_empty():
 			return false
 	return true
@@ -511,6 +591,8 @@ func capture_physics() -> Dictionary:
 		state["gusts_left"] = gusts_left
 	if carry_blocked:
 		state["carry_blocked"] = true
+	if blocking:
+		state["blocking"] = true
 	if walk_through:
 		state["walk_through"] = true
 	var joints := {}
@@ -533,6 +615,7 @@ func apply_physics(state: Dictionary, snap: bool = false) -> void:
 	if simulation_enabled:
 		return
 	walk_through = bool(state.get("walk_through", false))
+	blocking = holder_id != 0 and bool(state.get("blocking", false))
 	if kind == "leaf_blower":
 		gusts_left = clampi(int(state.get("gusts_left", gusts_left)), 0, BLOWER_CAPACITY)
 	if not local_grip:
@@ -666,7 +749,7 @@ func throws_whole(part: String) -> bool:
 func component_world_transform(id: String) -> Transform3D:
 	# Assembly-local geometry (make_component_model(..., false)) uses this pose.
 	var body: RigidBody3D = _bodies.get(id, self)
-	return body.global_transform
+	return body.global_transform.scaled_local(Vector3.ONE * hold_scale)
 
 
 func component_velocity(id: String) -> Vector3:
