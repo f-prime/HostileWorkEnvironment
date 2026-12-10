@@ -5,6 +5,7 @@ const BASE := Vector3(6,0,1)
 const ENTRY := BASE + Vector3(-2.4,0,0)
 const DISPATCH := Vector3(-16,0.9,-10)
 const MAGNET_HOLDER := -2147483648 # Distinct from both player and bot IDs.
+const MAX_HP := 300.0
 const PAINT := Color("dd9c31")
 const IRON := Color("454846")
 var game
@@ -12,7 +13,7 @@ var pilot := 0
 var carrier := 0
 var key_live := false
 var unlocked := false
-var hp := 120.0
+var hp := MAX_HP
 var yaw := 0.0
 var reach := 6.0
 var load_id := -1
@@ -105,7 +106,7 @@ func reset() -> void:
 	key_live = false
 	unlocked = false
 	key.position = DISPATCH
-	hp = 120
+	hp = MAX_HP
 	yaw = 0
 	reach = 6
 	load_id = -1
@@ -130,9 +131,9 @@ func visuals() -> void:
 	(arm_body.get_child(0).shape as BoxShape3D).size = boom.scale
 	head_body.position = magnet.position
 	(head_body.get_child(0).shape as BoxShape3D).size = magnet.scale
-	warning.visible = hp < 60
+	warning.visible = hp < MAX_HP * 0.5
 	if smoke:
-		smoke.emitting = hp < 60
+		smoke.emitting = warning.visible
 
 func prompt(actor: RumbleActor) -> String:
 	if actor.actor_id == pilot:

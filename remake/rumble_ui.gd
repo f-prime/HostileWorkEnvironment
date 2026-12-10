@@ -57,6 +57,10 @@ var _phase: Label
 var _room: Label
 var _health: Label
 var _health_bar: ProgressBar
+var _health_unit: Label
+var _guard_panel: PanelContainer
+var _guard_label: Label
+var _guard_bar: ProgressBar
 var _poison_fill := StyleBoxFlat.new()
 var _health_fill := StyleBoxFlat.new()
 var _banner: PanelContainer
@@ -743,12 +747,13 @@ func _build_hud() -> void:
 	var personnel_column := _box(personnel)
 	var health_row := _box(personnel_column, true)
 	_health = _label(health_row, "100", 28, PAPER)
-	var hp := _label(health_row, "HP", 13, PAPER)
-	hp.size_flags_vertical = Control.SIZE_SHRINK_END
+	_health_unit = _label(health_row, "HP", 13, PAPER)
+	_health_unit.size_flags_vertical = Control.SIZE_SHRINK_END
 	_status = _label(health_row, "", 12, Color("e3a482"))
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_health_bar = _bar(personnel_column, 100)
+	_health_bar.step = 0.0
 	var health_track := StyleBoxFlat.new()
 	health_track.bg_color = INK
 	_health_fill.bg_color = ORANGE
@@ -757,6 +762,14 @@ func _build_hud() -> void:
 	_health_bar.add_theme_stylebox_override("fill", _health_fill)
 	_status_strip = _label(personnel_column, "", 11, PAPER)
 	_status_strip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_guard_panel = _panel(_hud)
+	_guard_panel.add_theme_stylebox_override("panel", _style(Color("302628df"), INK, 0))
+	_place(_guard_panel, Vector2(0, 1), Vector2(0, 1), Vector4(22, -156, 198, -112))
+	var guard_column := _box(_guard_panel)
+	_guard_label = _label(guard_column, "GUARD", 12, PAPER)
+	_guard_bar = _bar(guard_column, 1.0)
+	_guard_bar.step = 0.0
+	_guard_panel.hide()
 	var equipment := _panel(_hud)
 	_place(equipment, Vector2(1, 1), Vector2(1, 1), Vector4(-262, -120, -22, -20))
 	var equipment_column := _box(equipment)
@@ -1287,11 +1300,12 @@ func show_match() -> void:
 
 func update_hud(state: Dictionary) -> void:
 	var piloting := bool(state.get("piloting", false))
+	var crane_pilot := bool(state.get("crane_pilot", false))
 	var health_max := float(state.get("health_max", 100.0))
 	var health := clampf(float(state.get("health", health_max)), 0.0, health_max)
 	var alive := bool(state.get("alive", health > 0.0))
 	var tint_opacity := 0.0
-	if alive and not piloting:
+	if alive and not (piloting or crane_pilot):
 		if health < 11.0:
 			tint_opacity = 0.72
 		elif health < 21.0:
@@ -1316,16 +1330,25 @@ func update_hud(state: Dictionary) -> void:
 	_phase.visible = _phase.text not in ["RUNNING", "ON THE CLOCK"]
 	_room.text = str(state.get("room", "OFFICE FLOOR")).to_upper()
 	_health.text = ("%.1f" % clampf(health, 0.0, health_max)).trim_suffix(".0")
+	_health.visible = not crane_pilot
+	_health_unit.visible = not crane_pilot
 	_health_bar.max_value = health_max
 	_health_bar.value = health
-	var poisoned := alive and not piloting and bool(state.get("poisoned", false))
+	var poisoned := alive and not (piloting or crane_pilot) and bool(state.get("poisoned", false))
 	var fill := _poison_fill if poisoned else _health_fill
 	if _health_bar.get_theme_stylebox("fill") != fill:
 		_health_bar.add_theme_stylebox_override("fill", fill)
 	_status.text = "OFFLINE" if not alive else ("POISONED" if poisoned else ("PROTECTED" if protected else ("CRITICAL" if health <= 25 else "ACTIVE")))
-	if piloting:
+	if crane_pilot:
+		_status.text = "CRANE"
+	elif piloting:
 		_status.text = "HELICOPTER"
 	_status.visible = _status.text != "ACTIVE"
+	var guard := float(state.get("guard", -1.0))
+	_guard_panel.visible = guard >= 0.0
+	if _guard_panel.visible:
+		_guard_bar.value = clampf(guard, 0.0, 1.0)
+		_guard_label.text = "GUARD / EXHAUSTED" if state.get("guard_exhausted", false) else "GUARD"
 	_diagram.update_parts(state.get("kind", ""), state.get("parts", PackedStringArray()))
 	_diagram.visible = not _diagram.kind.is_empty()
 	_weapon.text = str(state.get("weapon", "Bare hands"))

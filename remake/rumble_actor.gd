@@ -155,6 +155,8 @@ var _charge_elapsed: float = 0.0
 var _charge_pose: float = 0.0
 var blocking := false
 var guard_amount := 0.0
+var guard_stamina := 1.0
+var guard_exhausted := false
 var _impact: float = 0.0
 var _camera_gait_speed := 0.0
 var _launcher_kick := 0.0
@@ -634,7 +636,7 @@ func leave_workstation(chair: Vector3) -> void:
 
 
 func wants_block(input: Dictionary) -> bool:
-	return bool(input.get("block", false)) and health > 0.0 \
+	return bool(input.get("block", false)) and health > 0.0 and not guard_exhausted \
 		and not (piloting or riding or at_workstation or grapple_holder or grapple_target or bool(input.get("plane_control", false)))
 
 
@@ -658,6 +660,8 @@ func reset_at(pos: Vector3) -> void:
 	_charge_pose = 0.0
 	blocking = false
 	guard_amount = 0.0
+	guard_stamina = 1.0
+	guard_exhausted = false
 	remove_meta("charging")
 	remove_meta("charge_progress")
 	_impact = 0.0
@@ -822,6 +826,11 @@ func impact_feedback(strength: float) -> void:
 
 func _guard_eye(desired: Vector3) -> Vector3:
 	if not is_local:
+		return desired
+	# A vehicle seat can put the rig's sweep origin inside its own hull.
+	if piloting:
+		camera.cull_mask = _normal_cull_mask
+		_eye_history = false
 		return desired
 	# Enclose all four corners of the near plane, even at wide aspect ratios.
 	var viewport_size := get_viewport().get_visible_rect().size

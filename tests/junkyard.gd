@@ -56,6 +56,17 @@ func run() -> void:
 	check(crane.carrier == 1,"A fallen key carrier drops the key")
 	driver.set_pose(crane.ENTRY,0,0)
 	game.perform_action(1,"crane_interact")
+	driver.health = 65.0
+	driver.protected_until = 0.0
+	driver.camera.cull_mask = 0
+	driver._process(1.0 / 60.0)
+	check(driver.camera.current and driver.camera.cull_mask == driver._normal_cull_mask
+		and driver.camera.global_position.is_equal_approx(driver.position + Vector3.UP * 1.53),
+		"Boarding restores the first-person view from the cab")
+	game._update_local_ui(0.0)
+	check(game.ui._health_bar.value == 300.0 and game.ui._status.text == "CRANE"
+		and not game.ui._health.visible, "The cab shows a crane health bar without numeric HP")
+	check(not game._can_damage(driver, 2), "The seated pilot is protected by the crane")
 	game.perform_action(1,"crane_toggle")
 	var car: RumblePickup = game.pickups.get(crane.load_id)
 	check(crane.pilot == 1 and car != null and car.kind == "yard_car","Key unlocks cab; magnet lifts first car")
@@ -69,6 +80,13 @@ func run() -> void:
 	rival.set_pose(car.position+Vector3.UP*0.6,0,0)
 	crane.step(0.05)
 	check(rival.health < 100 and crane.yaw != 0,"Rotating load hits opponent")
+	var reach: float = crane.reach
+	game.commands[1] = {"move": Vector2.UP}
+	crane.step(0.05)
+	check(crane.reach > reach, "Forward movement extends the boom")
+	game.commands[1] = {"move": Vector2.DOWN}
+	crane.step(0.05)
+	check(is_equal_approx(crane.reach, reach), "Backward movement retracts the boom")
 	game.perform_action(1,"crane_toggle")
 	check(crane.load_id == -1 and car.wind_owner == 1 and not car.freeze,"Released shell is launched with operator credit")
 	game.perform_action(1,"crane_toggle")
@@ -78,14 +96,26 @@ func run() -> void:
 	var panel: Node = crane.arm_body
 	var shot = game._spawn_shot(100,2,"chair","base",0,Transform3D.IDENTITY,Vector3.RIGHT*8)
 	game._shot_contact(shot,panel,panel.global_position,Vector3.UP)
-	check(crane.hp < 120 and crane.hp > 0,"Thrown furniture chips the boom")
-	var rocket = game._spawn_shot(101,2,"rpg","memo",0,Transform3D.IDENTITY,Vector3.RIGHT*48)
-	game._shot_contact(rocket,panel,panel.global_position,Vector3.UP)
-	check(crane.hp == 0 and not driver.piloting and crane.load_id == -1,"Rocket breaks crane and releases operator and load")
+	check(crane.hp < crane.MAX_HP and crane.hp > 0,"Thrown furniture chips the boom")
+	var damaged_hp: float = crane.hp
+	var chassis: Node3D = crane.get_child(0)
+	for id in range(101, 104):
+		var rocket = game._spawn_shot(id,2,"rpg","memo",0,Transform3D.IDENTITY,Vector3.RIGHT*48)
+		game._shot_contact(rocket,chassis,crane.BASE + Vector3.UP * 1.6,Vector3.UP)
+		if id == 101:
+			game._update_local_ui(0.0)
+			check(is_equal_approx(crane.hp, damaged_hp - 120.0) and is_equal_approx(game.ui._health_bar.value, crane.hp)
+				and driver.piloting and driver.health == 65.0, "A direct rocket damages the crane once and updates the bar")
+	check(crane.hp == 0 and not driver.piloting and crane.load_id == -1 and driver.health == 65.0,
+		"Zero crane HP ejects the protected operator and releases the load")
+	driver._process(1.0 / 60.0)
+	game._update_local_ui(0.0)
+	check(game.ui._health.visible and game.ui._health_bar.value == 65.0 and game._can_damage(driver, 2)
+		and driver._eye_history, "Ejection restores personal health, vulnerability, and camera clearance")
 	game.perform_action(1,"crane_interact")
 	check(crane.pilot == 0,"Wreck cannot be boarded")
 	game._reset_round_world()
-	check(not crane.key.visible and not crane.unlocked and crane.hp == 120 and car.position == car.home_position,"New round restores the objective")
+	check(not crane.key.visible and not crane.unlocked and crane.hp == crane.MAX_HP and car.position == car.home_position,"New round restores the objective")
 	game.free()
 	for i in 3:
 		await process_frame

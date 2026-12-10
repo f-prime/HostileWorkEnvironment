@@ -33,6 +33,8 @@ SUITES = {
     "atrium_surfaces": ("atrium_surfaces.gd", rb"ATRIUM SURFACES: PASS \(0 failures\)"),
     "atrium_throws": ("atrium_throws.gd", rb"ATRIUM THROWS: PASS \(0 failures\)"),
     "roof": ("roof_access.gd", rb"ROOF ACCESS: 0 failures"),
+    "junkyard": ("junkyard.gd", rb"DORIS'S JUNK YARD: PASS"),
+    "focus_group": ("focus_group.gd", rb"Focus Group: 0 failures"),
 }
 ERROR = re.compile(rb"\b(?:ERROR|SCRIPT ERROR|Parse Error)\b", re.IGNORECASE)
 

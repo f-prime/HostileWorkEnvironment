@@ -183,12 +183,48 @@ func _run() -> void:
 	game._shot_contact(shot, phone, at, Vector3.BACK)
 	check(not shot.armed and player.health < health and player.health > health - shot.damage,
 		"a small blocking prop reduces damage from a heavier throw")
+	var light_guard: RumblePickup = game._new_pickup("phone", Catalog.component_ids("phone"), home)
+	game._take_hold(player, light_guard)
+	player.guard_stamina = 1.0
+	game._step_guard(player, {"block": true}, 1.0)
+	var light_hold_stamina := player.guard_stamina
+	set_block(player, true)
+	game._held_shield_impact(light_guard, 1, -1, 1.0, 0.0, "impact", at)
+	var light_hit_cost := light_hold_stamina - player.guard_stamina
+	var before_heavy_hit := player.guard_stamina
+	game._held_shield_impact(light_guard, 1, -1, 10.0, 0.0, "impact", at)
+	check(before_heavy_hit - player.guard_stamina > light_hit_cost, "heavier hits cost more stamina")
+	game._take_hold(player, fridge)
+	check(player.guard_stamina < before_heavy_hit, "swapping props does not replenish stamina")
+	player.guard_stamina = 1.0
+	game._step_guard(player, {"block": true}, 1.0)
+	check(player.guard_stamina < light_hold_stamina, "a heavy prop takes more stamina to keep raised")
+	set_block(player, true)
+	var before_fridge_hit := player.guard_stamina
+	game._held_shield_impact(fridge, 1, -1, 1.0, 0.0, "impact", at)
+	check(before_fridge_hit - player.guard_stamina < light_hit_cost, "a heavier held prop braces the same hit better")
+	player.guard_stamina = 0.01
+	var final_hit: Dictionary = game._held_shield_impact(fridge, 1, -1, 1.0, 0.0, "impact", at)
+	check(not final_hit.is_empty() and player.guard_exhausted and not game.is_blocking(player)
+		and fridge.collision_layer == 0, "the final hit blocks and immediately drops the guard")
+	game._step_guard(player, {"block": true}, 3.0)
+	set_block(player, true)
+	check(player.guard_stamina == 0.0 and not player.blocking, "holding block while exhausted cannot recover")
+	game._step_guard(player, {"block": false}, 1.0)
+	var state: Dictionary = game._snapshot()
+	game._apply_snapshot(state, true)
+	check(player.guard_exhausted and player.guard_stamina == 0.5, "snapshot preserves partial recovery and exhaustion")
+	game._step_guard(player, {"block": false}, 1.0)
+	set_block(player, true)
+	check(player.guard_stamina == 1.0 and game.is_blocking(player), "releasing block restores the guard")
 	set_block(player, false)
 	game.loadouts[1] = PackedStringArray(["table"])
 	var table: RumblePickup = game._new_pickup("table", Catalog.component_ids("table"), home)
 	game._take_hold(player, table)
 	check(game.is_blocking(player) and table.collision_layer == Pickup.HELD_SHIELD_LAYER,
 		"Riot Shield still blocks without input")
+	game._held_shield_impact(table, 1, -1, 10.0, 0.0, "impact", at)
+	check(player.guard_stamina == 1.0, "Riot Shield impacts keep their part loss without costing stamina")
 
 	game.queue_free()
 	await process_frame

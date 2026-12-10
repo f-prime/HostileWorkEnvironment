@@ -7,6 +7,7 @@ const SCENES := [TANK, STROBE, HELL, BOXING, PLAY]
 const TITLES := {TANK:"PIRANHA", STROBE:"MIRROR BALL", HELL:"GRIM REAPER", BOXING:"BOXER", PLAY:"PLAY PLACE / BIG BABY"}
 const PROPS := {TANK:["dive_mask","swim_fin"], STROBE:["record","tambourine"], HELL:["skull","bone"], BOXING:["boxing_glove","boxing_shoe"], PLAY:["pit_ball_red","pit_ball_blue","pit_ball_yellow","pit_ball_green"]}
 const MAX_HP := 300.0
+const HEALTH_BAR_WIDTH := 8.0
 const BALL_RADIUS := 2.1
 var hp := MAX_HP
 var boss_body: StaticBody3D
@@ -31,6 +32,8 @@ var gentle := false
 var screens := ShaderMaterial.new()
 var signs: Array[Label3D] = []
 var numbers: Array[Label3D] = []
+var health_bars: Array[MeshInstance3D] = []
+var health_fills: Array[MeshInstance3D] = []
 var tiles: Array[StaticBody3D] = []
 var lids: Array[MeshInstance3D] = []
 var subjects := {}
@@ -62,6 +65,10 @@ func slab(at: Vector3, size: Vector3, movable := false) -> StaticBody3D:
 
 func build(arena) -> void:
 	screens.shader = preload("res://remake/focus_screens.gdshader")
+	var track_material := Art.material(Color("241d25"))
+	track_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var fill_material := Art.material(Color("ef8247"))
+	fill_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for side in 4:
 		var yaw := side * PI * 0.5
 		var wall := slab(Vector3(0, 4.5, -16.12).rotated(Vector3.UP,yaw),Vector3(32.4,13,0.24))
@@ -80,6 +87,9 @@ func build(arena) -> void:
 		number.font_size = 320
 		wall.add_child(number)
 		numbers.append(number)
+		var track := Art.box(wall, Vector3(0, 0.85, 0.19), Vector3(HEALTH_BAR_WIDTH, 0.44, 0.06), track_material)
+		health_bars.append(track)
+		health_fills.append(Art.box(wall, Vector3(0, 0.85, 0.23), Vector3(HEALTH_BAR_WIDTH, 0.30, 0.04), fill_material))
 	var ceiling := slab(Vector3.UP*11,Vector3(32.4,0.2,32.4))
 	Art.box(ceiling,Vector3.ZERO,Vector3(32.4,0.2,32.4),screens)
 	slab(Vector3.DOWN*(DEPTH+0.51),Vector3(32,1,32))
@@ -468,7 +478,7 @@ func refresh() -> void:
 		last_surface = mode
 		for i in lids.size():
 			lids[i].material_override = canvas if mode == BOXING else (sand if islands.has(i) else screens)
-	var text := "%s   /   %d HP" % [TITLES[mode],ceili(hp)] if mode >= 0 else ""
+	var text := str(TITLES[mode]) if mode >= 0 else ""
 	if mode == WHITE:
 		text = "Next Idea in:"
 	for number in numbers:
@@ -477,6 +487,14 @@ func refresh() -> void:
 		sign_node.position.y = 3.6 if mode == WHITE else 2.0
 		if sign_node.text != text:
 			sign_node.text = text
+	var health_fraction := clampf(hp / MAX_HP, 0.0, 1.0)
+	for i in health_bars.size():
+		health_bars[i].visible = mode >= 0
+		var fill := health_fills[i]
+		fill.visible = mode >= 0 and health_fraction > 0.0
+		if fill.visible:
+			fill.scale.x = HEALTH_BAR_WIDTH * health_fraction
+			fill.position.x = (fill.scale.x - HEALTH_BAR_WIDTH) * 0.5
 	for i in tiles.size():
 		var height := tile_height(i)
 		if tiles[i].position.y != height-0.2:

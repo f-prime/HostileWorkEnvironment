@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 45
+const PROTOCOL := 46
 const KO_POINTS := 100
 const ASSIST_POINTS := 25
 const ASSIST_DAMAGE := 40.0
@@ -1495,6 +1495,7 @@ func _physics_process(delta: float) -> void:
 				command = brains[id].think(delta, actor, self)
 			elif id > 1 and _now() - float(command_times.get(id, 0.0)) > 0.3:
 				command = {"yaw": actor.aim_yaw, "pitch": actor.aim_pitch}
+			_step_guard(actor, command, delta)
 			if actor.seated_until > _now():
 				# Hot Seat: pinned to the spot; aiming still works.
 				command = command.duplicate()
@@ -1825,6 +1826,8 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				_broadcast("combat_event", ["rifle_fire", id, holder_id, at, "m16"])
 				return
 			var rifle_collider: Object = rifle_sight.get("collider")
+			if crane and rifle_collider and rifle_collider.has_meta("salvage_crane"):
+				crane.strike(RIFLE_DAMAGE)
 			var rifle_target := _actor_for(rifle_collider)
 			if rifle_target and rifle_target.actor_id != id and rifle_target.health > 0.0:
 				_damage(rifle_target, id, RIFLE_DAMAGE * _direct_hit_scale(rifle_collider), direction * 4.0, "m16", at)
@@ -2326,7 +2329,32 @@ func is_shielding(actor: RumbleActor) -> bool:
 func is_blocking(actor: RumbleActor) -> bool:
 	var prop := actor._rig.held_pickup
 	return phase in ["running", "overtime"] and actor.health > 0.0 and is_instance_valid(prop) \
-		and prop.holder_id == actor.actor_id and (is_shielding(actor) or (actor.blocking and prop.can_block()))
+		and prop.holder_id == actor.actor_id and (is_shielding(actor) or (actor.blocking and not actor.guard_exhausted and prop.can_block()))
+
+
+func _step_guard(actor: RumbleActor, input: Dictionary, delta: float) -> void:
+	if phase not in ["running", "overtime"] or actor.health <= 0.0:
+		return
+	if not bool(input.get("block", false)):
+		actor.guard_stamina = move_toward(actor.guard_stamina, 1.0, delta / 2.0)
+		if actor.guard_stamina >= 1.0:
+			actor.guard_exhausted = false
+		return
+	var prop := actor._rig.held_pickup
+	if not is_instance_valid(prop) or not prop.can_block() or is_shielding(actor) \
+			or planes.has(actor.actor_id) or not actor.wants_block(input):
+		return
+	var mass := Catalog.physics_mass(prop.kind, prop.remaining_parts)
+	var duration := lerpf(5.0, 2.0, clampf(inverse_lerp(1.0, 35.0, mass), 0.0, 1.0))
+	_spend_guard(actor, prop, delta / duration)
+
+
+func _spend_guard(actor: RumbleActor, prop: RumblePickup, amount: float) -> void:
+	actor.guard_stamina = maxf(0.0, actor.guard_stamina - amount)
+	if actor.guard_stamina <= 0.0:
+		actor.guard_exhausted = true
+		actor.blocking = false
+		prop.blocking = false
 
 
 func keyboard_keys_left(actor: RumbleActor) -> int:
@@ -3297,15 +3325,13 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 		shot.armed = false
 		return
 	if shot.is_office_rocket():
-		if crane and collider.has_meta("salvage_crane"):
-			crane.strike(120)
 		var origin := at + _normal * 0.08
 		if collider.has_meta("exterior_panel"):
 			var panel := int(collider.get_meta("exterior_panel"))
 			if arena.breach_panel(panel):
 				roof.breached.append(panel)
 				origin = at - _normal * 0.26
-		_detonate_memo(shot, origin)
+		_detonate_memo(shot, origin, 0, 0.0, collider.has_meta("salvage_crane"))
 		return
 	if roof.hit_helicopter(shot, collider):
 		shot.armed = false
@@ -3381,12 +3407,8 @@ func _shot_contact(shot: RumbleProjectile, collider: Object, at: Vector3, _norma
 			_break_piece(supply, part)
 
 
-func _detonate_memo(shot: RumbleProjectile, at: Vector3, shielded_id: int = 0, penetration: float = 0.0) -> void:
+func _detonate_memo(shot: RumbleProjectile, at: Vector3, shielded_id: int = 0, penetration: float = 0.0, direct_crane_hit := false) -> void:
 	_focus_blast(at,shot.owner_id,RPG_BLAST_RADIUS,RPG_BLAST_DAMAGE)
-	if crane:
-		var distance := at.distance_to(SalvageCrane.BASE + Vector3.UP*1.6)
-		if distance < RPG_BLAST_RADIUS:
-			crane.strike(120*(1-smoothstep(3,RPG_BLAST_RADIUS,distance)))
 	_remove_shot(shot)
 	var scored_ko := false
 	for actor: RumbleActor in actors.values():
@@ -3408,6 +3430,12 @@ func _detonate_memo(shot: RumbleProjectile, at: Vector3, shielded_id: int = 0, p
 				blast *= _shielded_blast(actor, at)
 			_damage(actor, shot.owner_id, RPG_BLAST_DAMAGE * blast, (at.direction_to(center) + Vector3.UP * 0.4) * 20.0 * blast, "rpg", center, "memo")
 			scored_ko = scored_ko or actor.health <= 0.0
+	# Resolve the blast against players before ejecting the protected occupant.
+	if crane:
+		var distance := at.distance_to(SalvageCrane.BASE + Vector3.UP * 1.6)
+		var force := 1.0 if direct_crane_hit else 1.0 - smoothstep(3.0, RPG_BLAST_RADIUS, distance)
+		if force > 0.0:
+			crane.strike(120.0 * force)
 	for bot: Minion in minions.values():
 		if bot.position.distance_to(at) < RPG_BLAST_RADIUS and _line_clear(at, bot.position + Vector3.UP * 0.3):
 			_destroy_minion(bot, shot.owner_id)
@@ -3483,6 +3511,10 @@ func _held_shield_impact(supply: RumblePickup, holder_id: int, attacker_id: int,
 	var partial := penetration > 0.0 and (damage > 0.0 or hit_class == "rocket") and _can_damage(holder, attacker_id)
 	if hit_class != "bullet" or bool(absorbed.get("block", true)):
 		_broadcast("combat_event", ["partial_block" if partial else "block", holder_id, attacker_id, at, supply.kind])
+		if not is_shielding(holder):
+			var mass := maxf(0.01, Catalog.physics_mass(supply.kind, supply.remaining_parts))
+			var cost := 0.10 if hit_class == "bullet" else clampf(0.18 * hit_mass / mass, 0.04, 0.50)
+			_spend_guard(holder, supply, cost)
 	_apply_shield_damage(supply, holder, absorbed)
 	if partial and damage > 0.0:
 		var direction := at - holder.global_position
@@ -3511,6 +3543,8 @@ func _shielded_blast(target: RumbleActor, at: Vector3) -> float:
 	if not supply or supply.holder_id != target.actor_id or not is_blocking(target):
 		return 1.0
 	var absorbed := supply.shield_absorb(0.0, 0.0, "blast")
+	if not is_shielding(target):
+		_spend_guard(target, supply, 0.20)
 	_apply_shield_damage(supply, target, absorbed)
 	_broadcast("combat_event", ["partial_block", target.actor_id, 0, at, supply.kind])
 	return clampf(float(absorbed.penetration), 0.35, 1.0)
@@ -4221,6 +4255,7 @@ func _update_local_ui(delta: float) -> void:
 	else:
 		grapple_prompt = false
 	var piloting := roof.pilot == actor.actor_id
+	var crane_pilot := crane != null and crane.pilot == actor.actor_id
 	var pilot_status := ""
 	var missile_reload := 0.0
 	match roof_action:
@@ -4303,13 +4338,18 @@ func _update_local_ui(delta: float) -> void:
 			"key": prompt = "%s  TAKE CRANE KEY" % interact_key
 			"board": prompt = "%s  ENTER CRANE" % interact_key
 			"locked": prompt = "CRANE LOCKED / KEY AT DISPATCH"
-			"exit": prompt = "MOVE: SWING / EXTEND   %s: MAGNET   %s: EXIT   %d HP" % [attack_binding,interact_key,ceili(crane.hp)]
+			"exit": prompt = "MOVE: SWING / EXTEND   %s: MAGNET   %s: EXIT" % [attack_binding, interact_key]
 	ui.update_killstreaks(available_tiers, active_tiers, next_tier)
 	if OS.has_feature("web") and not touch and not menu.is_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		prompt = "CLICK TO LOOK AROUND"
+	var guard_prop := actor._rig.held_pickup
+	var show_guard := phase in ["running", "overtime"] and actor.health > 0.0 and not actor.piloting \
+		and not is_shielding(actor) and (actor.guard_stamina < 1.0 or (is_instance_valid(guard_prop) and guard_prop.can_block()))
 	ui.update_hud({"kind": actor.weapon_kind, "parts": actor.remaining_parts, "keyboard_keys": keyboard_keys_left(actor), "private_session": private_session,
 		"pilot_status": pilot_status, "missile_reload": missile_reload, "gusts_left": held.gusts_left if held and held.kind == "leaf_blower" else -1,
-		"health": roof.health if piloting else actor.health, "health_max": RoofAccess.HELICOPTER_HEALTH if piloting else 100.0, "piloting": piloting,
+		"health": crane.hp if crane_pilot else (roof.health if piloting else actor.health),
+		"health_max": SalvageCrane.MAX_HP if crane_pilot else (RoofAccess.HELICOPTER_HEALTH if piloting else 100.0),
+		"piloting": piloting, "crane_pilot": crane_pilot, "guard": actor.guard_stamina if show_guard else -1.0, "guard_exhausted": actor.guard_exhausted,
 		"poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": Catalog.display_name(actor.weapon_kind), "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining, "burn_remaining": _burn_remaining(actor.actor_id), "coffee_remaining": actor.coffee_remaining()})
 	minimap_clock += delta
 	if minimap_clock >= 1.0 / 30.0:
@@ -4353,6 +4393,8 @@ func _snapshot(incremental: bool = false) -> Dictionary:
 		people.back()["poisoned"] = actor.poisoned
 		people.back()["burn"] = _burn_remaining(actor.actor_id)
 		if not actor.is_bot:
+			people.back()["guard"] = actor.guard_stamina
+			people.back()["guard_exhausted"] = actor.guard_exhausted
 			people.back()["last_release"] = actor.get_meta("last_release", 0)
 			people.back()["personnel"] = actor.personnel
 		if phase == "setup":
@@ -4655,6 +4697,8 @@ func _apply_snapshot(state: Dictionary, force_snap: bool = false) -> void:
 			actor.aim_yaw = data.y
 			actor.aim_pitch = data.a
 		actor.health = data.hp
+		actor.guard_stamina = float(data.get("guard", 1.0))
+		actor.guard_exhausted = bool(data.get("guard_exhausted", false))
 		actor.poisoned = bool(data.get("poisoned", false))
 		actor.grapple_target = int(data.grip)
 		actor.grapple_holder = int(data.grabbed)

@@ -71,6 +71,9 @@ func run() -> void:
 	check(focus.SCENES.size() == 5,"Five scenarios before reshuffle")
 	for scene in focus.SCENES:
 		focus.apply([scene,6.0,focus.center(0),0.0,300.0])
+		check(focus.signs[0].text == focus.TITLES[scene] and focus.health_bars[0].visible
+			and focus.health_fills[0].visible and focus.health_fills[0].scale.x == focus.HEALTH_BAR_WIDTH,
+			"Each encounter starts with a full health bar and a boss name")
 		game._focus_supplies(false)
 		var kinds := {}
 		for prop: RumblePickup in game.pickups.values():
@@ -94,10 +97,18 @@ func run() -> void:
 		focus.reset()
 		focus.apply(state)
 		check(focus.hp == state[4],"Boss damage survives snapshot")
+		for fill: MeshInstance3D in focus.health_fills:
+			check(is_equal_approx(fill.scale.x / focus.HEALTH_BAR_WIDTH, focus.hp / focus.MAX_HP),
+				"Replicated damage reduces the bar on each wall")
 		game._hit_focus_boss(focus.boss_body,1,300)
 		game._hit_focus_boss(focus.boss_body,1,300)
 		check(actor.score == points + 300 and not focus.subjects[scene].visible and not focus.boss_body.collision_layer,"Boss KO removes hazard and awards 300 points")
+		check(focus.health_bars[0].visible and not focus.health_fills[0].visible, "Defeated boss leaves an empty bar")
 		game._focus_supplies(true)
+	focus.apply([focus.WHITE, 2.0, Vector3.ZERO, 0.0, 0.0])
+	check(not focus.health_bars[0].visible and not focus.health_fills[0].visible
+		and focus.signs[0].text == "Next Idea in:" and focus.numbers[0].text == "8",
+		"The countdown replaces the boss bar between encounters")
 	focus.apply([focus.TANK,27.0,Vector3(1,-0.35,2),0.5,300.0])
 	check(focus.water.visible and focus.tile_height(0) < -1.5,"Tank floods sunken floor")
 	check(focus.islands.has(9) and not focus.islands.has(0),"Sand and palms only decorate islands")
