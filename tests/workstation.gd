@@ -218,11 +218,11 @@ func run() -> void:
 	var upright: Vector3 = view.eye.global_position
 	Input.action_press("move_back")
 	view.update_eye(1.0)
-	check(is_equal_approx(view.eye.global_position.distance_to(upright), 0.2), "holding S eases the seated camera back 20 cm")
+	check(is_equal_approx(view.eye.global_position.distance_to(upright), 0.4), "holding S eases the seated camera back 40 cm")
 	game._desk_command(1, {"round": game.round_number, "desk_y": view.yaw, "desk_p": view.pitch, "peek": false, "lean": true})
-	kit.step(0.3, game.actors[1], game.actors)
-	check(is_equal_approx(kit.lean, 0.2) and is_equal_approx(
-		game.actors[1]._rig.bodies[2].global_position.distance_to(game.actors[1].seated_pose[2].origin), 0.2),
+	kit.step(0.6, game.actors[1], game.actors)
+	check(is_equal_approx(kit.lean, 0.4) and is_equal_approx(
+		game.actors[1]._rig.bodies[2].global_position.distance_to(game.actors[1].seated_pose[2].origin), 0.4),
 		"the server moves the seated head for other clients")
 	Input.action_release("move_back")
 	view.update_eye(1.0)
