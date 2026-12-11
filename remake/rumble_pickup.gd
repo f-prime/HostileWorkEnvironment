@@ -743,6 +743,9 @@ func component_art(id: String) -> Node3D:
 
 
 func throws_whole(part: String) -> bool:
+	# A door is a single expendable projectile even though it starts mounted.
+	if kind == Catalog.OFFICE_DOOR:
+		return false
 	return (kind == "bookcase" and part == "frame") or kind in Catalog.MOUNTED or kind == "locker"
 
 

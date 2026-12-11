@@ -11,10 +11,11 @@ const KINDS := ["chair", "keyboard", "monitor", "cushion", "extinguisher", "copi
 	"poster", "chart", "locker", "bench", "strip_light", "outlet", "ceiling_light", "apple", "sandwich", "rotten_banana", "smoke_grenade", "explosive_grenade",
 	"yard_tire", "yard_wheel", "yard_car", "yard_wagon", "yard_beams", "yard_heap", "keycap", "vape_pen",
 	"skull","bone","boxing_glove","boxing_shoe","record","tambourine","dive_mask","swim_fin",
-	"pit_ball_red","pit_ball_blue","pit_ball_green","pit_ball_yellow", "coffee"]
+	"pit_ball_red","pit_ball_blue","pit_ball_green","pit_ball_yellow", "coffee", OFFICE_DOOR]
+const OFFICE_DOOR := "office_door"
 const DESK_GRENADES := ["smoke_grenade", "explosive_grenade"]
 const DESK_GRENADE_FUSE := 0.9
-const MOUNTED := ["mirror", "poster", "chart", "strip_light", "outlet", "ceiling_light"]
+const MOUNTED := ["mirror", "poster", "chart", "strip_light", "outlet", "ceiling_light", OFFICE_DOOR]
 const FULL_CHARGE_SECONDS := 0.5
 const OBJECTIVE_ITEMS := ["helicopter_key", "cuck_chair"]
 const FOOD := {
@@ -657,6 +658,14 @@ static func _build_recipe(kind: String) -> Dictionary:
 					parts.append(_part("book_%d_%d" % [tier,j], "Archive Book", "paper", 0.65, [
 						_b("Cover", foot+Vector3.UP*h/2, Vector3(0.115,h,0.26), jackets[(tier+j)%5]),
 						_b("Label", foot+Vector3(0,h*0.72,0.131), Vector3(0.08,0.023,0.004), PAPER)]))
+		OFFICE_DOOR:
+			title = "Office Door"
+			material = "wood"
+			paint = Color("74583d")
+			parts.append(_part("panel", title, material, 16.0, [
+				_b("Slab", Vector3(0, 1.27, 0), Vector3(2.36, 2.54, 0.10), paint),
+				_b("FrostedInset", Vector3(0, 1.77, 0), Vector3(1.56, 0.66, 0.11), Color("94aaa7")),
+				_b("Handle", Vector3(0.9, 1.03, 0), Vector3(0.19, 0.05, 0.24), STEEL)]))
 		"cubicle_panel", "cubicle_return", "accounts_panel", "stall_partition", "stall_door", "mirror":
 			var dimensions: Vector3 = {"cubicle_panel": Vector3(3.5,1.4,0.12), "cubicle_return": Vector3(1.4,1.4,0.12),
 				"accounts_panel": Vector3(3.15,1.24,0.10), "stall_partition": Vector3(3.74,2.2,0.16),

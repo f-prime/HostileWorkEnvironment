@@ -13,7 +13,7 @@ var custom_map_path := ""
 
 
 func physics_checks(authoritative: bool) -> void:
-	check(game.PROTOCOL == 47, "Protocol 47: headshot knockouts")
+	check(game.PROTOCOL == 48, "Protocol 48: throwable office doors")
 	check(is_equal_approx(game.bot_aim_spread_scale(), 1.0 / sqrt(0.8) if authoritative else 1.0),
 		"Only the dedicated server widens the bot aim spread")
 	var state: Dictionary = game._snapshot()

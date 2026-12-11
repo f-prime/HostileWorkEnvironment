@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 47
+const PROTOCOL := 48
 const KO_POINTS := 100
 const ASSIST_POINTS := 25
 const ASSIST_DAMAGE := 40.0
@@ -1297,6 +1297,8 @@ func _predict_throw(actor: RumbleActor, charge: float) -> int:
 	var source := art.global_transform
 	var center: Vector3 = source * spec.bounds.get_center()
 	var frame := Transform3D(source.basis.orthonormalized(), source.origin)
+	if prop.kind == Catalog.OFFICE_DOOR:
+		frame.basis = Basis(Vector3.UP, local_yaw)
 	frame.origin = center - frame.basis * spec.bounds.get_center()
 	var release_frame := frame
 	if whole:
@@ -1945,6 +1947,8 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			var direction := actor.shot_direction() if component_id == "memo" else actor.get_aim_direction()
 			var source := prop.component_world_transform(component_id)
 			var release := Transform3D(source.basis.orthonormalized(), source * spec.bounds.get_center())
+			if prop.kind == Catalog.OFFICE_DOOR:
+				release.basis = Basis(Vector3.UP, actor.aim_yaw)
 			var whole := prop.throws_whole(component_id)
 			var frame := prop.full_size_pose() if whole else Transform3D(release.basis, release.origin - release.basis * spec.bounds.get_center())
 			if whole:
@@ -1998,7 +2002,7 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				prop.set_available(false)
 				if prop.dynamic_drop:
 					_remove_drop(prop.pickup_id)
-				else:
+				elif prop.kind != Catalog.OFFICE_DOOR:
 					pickup_returns[prop.pickup_id] = now + 18.0
 			else:
 				actor.set_weapon(prop.kind, remaining_parts)
@@ -2151,7 +2155,8 @@ func _pickup_rids(prop: RumblePickup) -> Array[RID]:
 
 
 func _recoverable(piece: RumbleProjectile) -> bool:
-	return piece != null and not piece.armed and not Catalog.FOOD.has(piece.kind) and piece.kind not in Catalog.DESK_GRENADES and piece.kind != "keycap"
+	return piece != null and not piece.armed and not Catalog.FOOD.has(piece.kind) \
+		and piece.kind not in Catalog.DESK_GRENADES and piece.kind not in ["keycap", Catalog.OFFICE_DOOR]
 
 
 func _pickup_focus(actor: RumbleActor) -> Dictionary:
@@ -2299,8 +2304,13 @@ func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, frame: Transf
 	var space := get_world_3d().direct_space_state
 	var chest := actor.global_position + Vector3.UP * 1.2
 	var candidates: Array[Vector3] = [center, chest + aim * 0.35, chest, chest - aim * 0.4, eye]
+	var door := prop.kind == Catalog.OFFICE_DOOR
 	if whole:
 		candidates = [center, chest + aim * 1.25, chest + aim * 1.75]
+	elif door:
+		var release_height := actor.global_position + Vector3.UP * 1.36
+		var forward := -frame.basis.z
+		candidates = [center, release_height + forward * 1.25, release_height + forward * 1.75]
 	var raised: Array[Vector3] = []
 	var parapet_span := 0.0
 	if map_id == "annex" and actor.position.y > Arena.SECOND_FLOOR_Y - 0.15:
@@ -2330,7 +2340,7 @@ func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, frame: Transf
 				break
 		if clear:
 			return offset
-	return Vector3.INF if whole else eye - center
+	return Vector3.INF if whole or door else eye - center
 
 
 func _hold_pose(actor: RumbleActor, prop: RumblePickup) -> Transform3D:
@@ -2747,7 +2757,8 @@ func _munch(actor: RumbleActor, prop: RumblePickup) -> void:
 	# Office furniture comes back later, like a used-up supply.
 	_release_hold(actor.actor_id)
 	prop.set_available(false)
-	pickup_returns[prop.pickup_id] = _now() + 18.0
+	if prop.kind != Catalog.OFFICE_DOOR:
+		pickup_returns[prop.pickup_id] = _now() + 18.0
 
 
 ## Smoke Break: knocked-out enemies sometimes drop a vape pen.
@@ -2827,7 +2838,7 @@ func _release_blocked_prop(actor: RumbleActor, prop: RumblePickup) -> void:
 		prop.set_meta("home_pose", roof._home(prop.kind))
 	elif prop.kind in POWER_TOOLS:
 		prop.set_meta("home_pose", Transform3D(Basis.IDENTITY, arena.power_tool_site(prop.kind)))
-	if not prop.dynamic_drop or prop.kind in Catalog.OBJECTIVE_ITEMS or _reserved_tool(prop):
+	if (not prop.dynamic_drop and prop.kind != Catalog.OFFICE_DOOR) or prop.kind in Catalog.OBJECTIVE_ITEMS or _reserved_tool(prop):
 		pickup_returns[prop.pickup_id] = _now() + 2.0
 
 
@@ -2981,6 +2992,9 @@ func _restore_focus_desks() -> void:
 
 
 func _restore_supply(prop: RumblePickup, force: bool = false, clearance_mask := 0) -> bool:
+	# Installed doors are restored by the round reset, never by live restocks.
+	if prop.kind == Catalog.OFFICE_DOOR and not force:
+		return true
 	if arena.focus and arena.focus.stage_supplies.has(prop.pickup_id) and arena.focus.stage_supplies[prop.pickup_id] != arena.focus.mode:
 		if prop.holder_id == 0 and prop.wind_owner == 0:
 			prop.set_available(false)
@@ -3085,7 +3099,7 @@ func _break_piece(prop: RumblePickup, id: String, scatter := Vector3.ZERO) -> vo
 		prop.set_available(false)
 		if prop.dynamic_drop:
 			_remove_drop(prop.pickup_id)
-		else:
+		elif prop.kind != Catalog.OFFICE_DOOR:
 			pickup_returns[prop.pickup_id] = _now() + 18.0
 	elif actors.has(holder):
 		actors[holder].set_weapon(prop.kind, parts)
@@ -4375,7 +4389,7 @@ func _update_local_ui(delta: float) -> void:
 		"health": crane.hp if crane_pilot else (roof.health if piloting else actor.health),
 		"health_max": SalvageCrane.MAX_HP if crane_pilot else (RoofAccess.HELICOPTER_HEALTH if piloting else 100.0),
 		"piloting": piloting, "crane_pilot": crane_pilot, "guard": actor.guard_stamina if show_guard else -1.0, "guard_exhausted": actor.guard_exhausted,
-		"poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": arena.room_name(actor.position), "weapon": Catalog.display_name(actor.weapon_kind), "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining, "burn_remaining": _burn_remaining(actor.actor_id), "coffee_remaining": actor.coffee_remaining()})
+		"poisoned": actor.poisoned, "score": actor.score, "time": clock, "phase": phase, "room": "" if map_id == "office" else arena.room_name(actor.position), "weapon": Catalog.display_name(actor.weapon_kind), "ammo": actor.ammo, "next_part": next_part, "charge": charge, "protected": actor.protected_until > _now() or phase == "setup", "prompt": prompt, "event": event, "alive": actor.health > 0.0, "streak": streak, "radar_remaining": radar_remaining, "burn_remaining": _burn_remaining(actor.actor_id), "coffee_remaining": actor.coffee_remaining()})
 	minimap_clock += delta
 	if minimap_clock >= 1.0 / 30.0:
 		minimap_clock = 0.0

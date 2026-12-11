@@ -35,6 +35,16 @@ const TILE_WALL: Color = Color("bdbbb0")
 const CEILING := Color("b9b5a9")
 const HELIPAD_LIGHT := Color("ffce7a")
 const Catalog = preload("res://remake/weapon_catalog.gd")
+const OFFICE_OCCUPANTS := [
+	["Dick Tater", "CEO"],
+	["Hansel Skinjob", "Human Resources"],
+	["Jobsworth", "CFO"],
+	["S.W. Taffycorner", "Regional Manager"],
+	["Danny Cockadoo", "Office Clown"],
+	["Uncle Bill Zass", "Asset Manager"],
+	["Eileen Dover", "Ergonomics Specialist"],
+	["Tall Marcus", "Upper Management"],
+]
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const Yard = preload("res://remake/grounds_finishes.gd")
 # Unique batch keys for the finishes in the ground-floor Accounts bay.
@@ -55,6 +65,7 @@ var workstation_desks: Array[int] = []
 var workstation_monitors: Array[int] = []
 var workstation_keyboards: Array[int] = []
 var pickup_spawns: Array[Dictionary] = []
+var _office_door_sites: Array[Transform3D] = []
 var navigation_ready: bool = false
 var _graph: AStar3D = AStar3D.new()
 var _grid: Dictionary[Vector3i, int] = {}
@@ -79,7 +90,7 @@ var _ray_query: PhysicsRayQueryParameters3D
 var _contact_shadows: Array[Transform3D] = []
 var _tile_overlays: Array[AABB] = []
 var _furnishing_bounds: Array[AABB] = []
-var _navigation_bounds: Array[AABB] = []
+var _navigation_bounds: Dictionary[int, AABB] = {}
 var _map_boxes: Array[Dictionary] = []
 var _minimap_cache: Dictionary = {}
 var _tracked_pickups: Dictionary[int, WeakRef] = {}
@@ -160,6 +171,9 @@ func _ready() -> void:
 		_build_roof_stairwell()
 		_build_helipad()
 		_build_objective_sites()
+		for site: Transform3D in _office_door_sites:
+			_pickup(Catalog.OFFICE_DOOR, site.origin, site.basis.get_euler().y, -1, false)
+		_office_door_sites.clear()
 		# Four additional combat starts for larger lobbies.
 		for y in [0.0, SECOND_FLOOR_Y]:
 			for p in [Vector3(-5, y, 9), Vector3(5, y, 9), Vector3(-18, y, -12), Vector3(18, y, -12),
@@ -932,14 +946,26 @@ func _wall(a: Vector3, b: Vector3, height: float = 3.35) -> void:
 	_box(at + Vector3.UP * 0.065, Vector3(size.x, 0.13, size.z) + across * 0.05, INK)
 
 
-func _door(x: float, y: float, z: float, title: String) -> void:
-	# Permanently open 2.4m portal: no swinging door can invalidate routes.
+func _doorway(at: Vector3, yaw: float) -> void:
+	var facing := Basis(Vector3.UP, yaw)
 	for side in [-1.0, 1.0]:
-		_box(Vector3(x + side * 1.22, y + 1.3, z), Vector3(0.12, 2.6, 0.3), ORANGE)
-	_box(Vector3(x, y + 2.9, z), Vector3(2.5, 0.9, 0.2), PETROL, true)
-	_label(title, Vector3(x, y + 2.88, z + 0.12), 30)
-	_label(title, Vector3(x, y + 2.88, z - 0.12), 30, CREAM, PI)
-	_box(Vector3(x, y + 0.012, z), Vector3(2.4, 0.016, 0.4), ORANGE)
+		_box(at + facing * Vector3(side * 1.22, 1.28, 0), Vector3(0.08, 2.56, 0.3), ORANGE, false, 0, yaw)
+	_box(at + Vector3.UP * 2.955, Vector3(2.5, 0.79, 0.2), PETROL, true, 0, yaw)
+	# Reserve a route through the portal; the live door blocks movement until grabbed.
+	_office_door_sites.append(Transform3D(facing, at))
+
+
+func _office_nameplate(at: Vector3, occupant: Array) -> void:
+	_box(at, Vector3(1.32, 0.36, 0.04), PETROL)
+	var plate := Label3D.new()
+	plate.name = "OfficeNameplate"
+	plate.text = "%s\n%s" % occupant
+	plate.position = at + Vector3.BACK * 0.022
+	plate.pixel_size = 0.0023
+	plate.font_size = 43
+	plate.modulate = CREAM
+	plate.outline_size = 0
+	add_child(plate, true)
 
 
 func _poster(at: Vector3, heading: String, subline: String, accent: Color = ORANGE, yaw: float = 0.0) -> void:
@@ -1265,7 +1291,7 @@ func _build_main_entrance() -> void:
 		for z in [20,24,28]:
 			_box(Vector3(x+signf(x-10.25)*0.03,-0.52,z),Vector3(0.05,1.62,3.1),Yard.GLASS)
 	_label("MAIN ENTRANCE", Vector3(10.25, 1.8, 30.16), 54, CREAM)
-	_label("RECEPTION  /  L1 ↑", Vector3(10.25, 1.2, 29.84), 32, CREAM, PI)
+	_label("L1 ↑", Vector3(10.25, 1.2, 29.84), 32, CREAM, PI)
 	_pickup("cafe_counter", Vector3(12.9, y, 25.2))
 	_box(Vector3(8.1, -0.12, 18.4), Vector3(3.2, 0.24, 0.8), FLOOR, true)
 	_stair_flight(Vector3(8.1, y, 25.8), Vector3(8.1, 0, 18.8), 3.2)
@@ -1484,7 +1510,7 @@ func _pickup(kind: String, at: Vector3, yaw: float = 0.0, support_id: int = -1, 
 		return id
 	# Reserve authored envelopes, not duplicate bodies. Include small chairs and
 	# appliances so initial routes are valid with every actual prop instantiated.
-	_navigation_bounds.append(AABB(bounds.position - Vector3(ACTOR_RADIUS, ACTOR_HEIGHT, ACTOR_RADIUS), bounds.size + Vector3(ACTOR_RADIUS * 2, ACTOR_HEIGHT, ACTOR_RADIUS * 2)))
+	_navigation_bounds[id] = AABB(bounds.position - Vector3(ACTOR_RADIUS, ACTOR_HEIGHT, ACTOR_RADIUS), bounds.size + Vector3(ACTOR_RADIUS * 2, ACTOR_HEIGHT, ACTOR_RADIUS * 2))
 	return id
 
 
@@ -1520,12 +1546,12 @@ func _archive_cases(first_x: float, y: float, count: int) -> void:
 func _build_department_floor(y: float, level: int) -> void:
 	var centers: Array[float] = [-18.5, -6.2, 6.2, 18.5]
 	var bounds: Array[float] = [-25, -12.4, 0, 12.4, 25]
-	var departments: PackedStringArray = PackedStringArray(["01 / PEOPLE", "02 / ACCOUNTS", "03 / LEGAL", "04 / DIRECTOR"] if level == 0 else ["05 / STRATEGY", "06 / DESIGN", "07 / SALES", "08 / SYNERGY"])
 	for i in range(4):
 		var x: float = centers[i]
 		_wall(Vector3(bounds[i], y, -10), Vector3(x - 1.2, y, -10))
 		_wall(Vector3(x + 1.2, y, -10), Vector3(bounds[i + 1], y, -10))
-		_door(x, y, -10, departments[i])
+		_doorway(Vector3(x, y, -10), 0)
+		_office_nameplate(Vector3(x + 2.03, y + 1.5, -9.88), OFFICE_OCCUPANTS[level * 4 + i])
 		if i > 0:
 			_wall(Vector3(bounds[i], y, -18), Vector3(bounds[i], y, -10))
 		var accounts := level == 0 and i == 1
@@ -1552,7 +1578,7 @@ func _build_department_floor(y: float, level: int) -> void:
 		if level == 0 and not accounts:
 			_poster(Vector3(x, y + 2.05, -17.85), ["TEAMWORK", "GROWTH", "COMPLIANCE", "LEADERSHIP"][i], ["BLAME IS BETTER SHARED", "DO MORE. WITH LESS.", "FUN REQUIRES APPROVAL", "TAKE ALL THE CREDIT"][i])
 		elif level != 0:
-			_chart(Vector3(x, y + 2.1, -17.84), ["STRATEGY / ROADMAP", "DESIGN / MATERIAL STUDY", "SALES / QUARTERLY TARGETS", "SYNERGY / REPORTING LINES"][i], i)
+			_chart(Vector3(x, y + 2.1, -17.84), ["ROADMAP", "MATERIAL STUDY", "QUARTERLY TARGETS", "REPORTING LINES"][i], i)
 	# Central islands leave a generous east-west cross aisle and perimeter lanes.
 	for row in range(2):
 		for column in range(4):
@@ -1569,14 +1595,15 @@ func _build_department_floor(y: float, level: int) -> void:
 	for x in [-19.0, 19.0]:
 		var side: float = -13.0 if x < 0 else 13.0
 		_wall(Vector3(x - 6, y, -6), Vector3(x + 6, y, -6))
-		_wall(Vector3(side, y, -6), Vector3(side, y, -1.8))
-		_wall(Vector3(side, y, 1.8), Vector3(side, y, 7))
+		_wall(Vector3(side, y, -6), Vector3(side, y, -1.2))
+		_wall(Vector3(side, y, 1.2), Vector3(side, y, 7))
+		_doorway(Vector3(side, y, 0), -signf(side) * PI * 0.5)
 		var table_spacing: float = Catalog.assembly_bounds("table", Catalog.component_ids("table")).size.x + 0.1
 		var table_id: int = _pickup("table", Vector3(x - table_spacing * 0.5, y, 0))
 		_pickup("table", Vector3(x + table_spacing * 0.5, y, 0))
 		_pickup("phone", Vector3(x - table_spacing * 0.5, y, 0), 0, table_id)
 		_pickup("whiteboard", Vector3(x, y, -4.5), PI)
-		_poster(Vector3(x, y + 2, -5.87), "BRAINSTORM" if x < 0 else "THE BOARD", "NO IDEA TOO BILLABLE" if x < 0 else "THIS COULD BE AN EMAIL", MINT)
+		_poster(Vector3(x, y + 2, -5.87), "NO IDEA TOO BILLABLE" if x < 0 else "THIS COULD BE AN EMAIL", "", MINT)
 		_chart(Vector3(x - 3.6, y + 2.05, -5.86), "PROJECT / DECISION FLOW" if x < 0 else "PERFORMANCE / FORECAST", 0 if x < 0 else 2)
 		for dx in [-3.4, -1.8, 1.8, 3.4]:
 			_pickup("strip_light", Vector3(x + dx, y + 3.28, 0))
@@ -1597,8 +1624,8 @@ func _build_department_floor(y: float, level: int) -> void:
 		var x: float = side * 19
 		_wall(Vector3(x - 6, y, 7), Vector3(x - 1.2, y, 7))
 		_wall(Vector3(x + 1.2, y, 7), Vector3(x + 6, y, 7))
-		_door(x, y, 7, ("FUEL / CAFE" if side < 0 else "REFRESH / WC") if level == 0 else ("IDEA LAB" if side < 0 else "QUIET QUITTING"))
-		_wall(Vector3(side * 13, y, 7), Vector3(side * 13, y, 15))
+		_doorway(Vector3(x, y, 7), PI)
+		_wall(Vector3(side * 13, y, 7), Vector3(side * 13, y, 18))
 	_box(Vector3(-19, y + 0.01, 12.5), Vector3(11.6, 0.012, 10.4), TILE_FLOOR if level == 0 else BAY_CARPET)
 	for table_x in [-21.0, -17.0]:
 		_pickup("table", Vector3(table_x, y, 12))
@@ -1618,7 +1645,7 @@ func _build_department_floor(y: float, level: int) -> void:
 	_pickup("water_cooler", Vector3(-14.3, y, 9))
 	if level == 1:
 		_pickup("whiteboard", Vector3(-23.8, y, 11.5), -PI * 0.5)
-	_poster(Vector3(-19, y + 2.4, 17.82), "FUEL STATION", "COFFEE COUNTS AS A BREAK", ORANGE, PI)
+	_poster(Vector3(-19, y + 2.4, 17.82), "TAKE FIVE", "COFFEE COUNTS AS A BREAK", ORANGE, PI)
 	_box(Vector3(19, y + 0.01, 12.5), Vector3(11.6, 0.012, 10.4), TILE_FLOOR)
 	_box(Vector3(24.88, y + 0.57, 12.5), Vector3(0.018, 0.86, 10.7), TILE_WALL)
 	_box(Vector3(19, y + 0.57, 17.88), Vector3(11.6, 0.86, 0.018), TILE_WALL)
@@ -1626,7 +1653,6 @@ func _build_department_floor(y: float, level: int) -> void:
 		_pickup("stall_partition", Vector3(x, y, 15.9), PI/2)
 		_pickup("stall_door", Vector3(x+0.68, y, 13.95))
 		_pickup("toilet", Vector3(x + 1.4, y, 16.7))
-		_label("WC / %02d" % int((x - 13) / 3), Vector3(x + 1.4, y + 1.65, 17.8), 24, INK, PI)
 	for z in [9.0, 11.5]:
 		_pickup("sink", Vector3(24, y, z), PI * 0.5)
 	var stand := _pickup("washstand", Vector3(24, y, 12.8))
@@ -1652,7 +1678,6 @@ func _build_department_floor(y: float, level: int) -> void:
 		_pickup("chair", Vector3(-0.65, y, 11.85), PI)
 		_pickup("chair", Vector3(0.65, y, 11.85), PI)
 		_pickup("lamp", Vector3(3.2, y, 15.7))
-	_label("R / HUMAN RESOURCES" if level == 0 else "OFF THE CLOCK", Vector3(0, y + 2.45, 17.8), 64, CREAM, PI)
 	_label("WE PUT THE 'WORK' IN WORKPLACE." if level == 0 else "UNWIND. YOUR TARGETS WON'T.", Vector3(0, y + 1.8, 17.79), 28, CREAM, PI)
 	for x in [-6.0, 6.0]:
 		_pickup("couch", Vector3(x if level == 0 else signf(x) * 3.8, y, 14.3), 0 if level == 0 else signf(x) * PI * 0.5)
@@ -1908,7 +1933,7 @@ func minimap_obstacles(floor_y: float) -> Array[Dictionary]:
 
 
 func _clear(a: Vector3, b: Vector3) -> bool:
-	for id in range(_navigation_bounds.size()):
+	for id in _navigation_bounds:
 		var clearance: AABB = _navigation_bounds[id]
 		if not clearance.has_point(a + Vector3.UP * 0.06) and clearance.intersects_segment(a + Vector3.UP * 0.06, b + Vector3.UP * 0.06) == null:
 			continue
@@ -2327,8 +2352,7 @@ func room_name(at: Vector3) -> String:
 		return "West Stair" if p.x < 0 else "East Stair"
 	if p.z < -10:
 		var index: int = clampi(int(floor((p.x + 25) / 12.5)), 0, 3)
-		var names: PackedStringArray = PackedStringArray(["Strategy", "Design", "Sales", "Synergy"] if upper else ["People", "Accounts", "Legal", "Director"])
-		return prefix + names[index]
+		return prefix + str(OFFICE_OCCUPANTS[index + (4 if upper else 0)][0])
 	if p.z > 7:
 		if p.x < -13:
 			return prefix + ("Idea Lab" if upper else "Staff Cafe")

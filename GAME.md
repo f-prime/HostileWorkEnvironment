@@ -162,9 +162,11 @@ Empty originals become unavailable and schedule a return after eighteen seconds.
 
 ## Arena And Bots
 
-The procedural office has two floors separated by 3.6 metres, two interior staircase routes, and eight spawn points. There are 438 authored assemblies across the office and grounds. Each of the ten archive cases contains 32 individually selectable books. Grab a spine to remove that book; grab the frame to throw the loaded case as a single body.
+The procedural office has two floors separated by 3.6 metres and two interior staircase routes. Each of the ten archive cases contains 32 individually selectable books. Grab a spine to remove that book; grab the frame to throw the loaded case as a single body.
 
 Both restroom areas have throwable toilets, sinks, dispensers, bins, mirrors, stall doors and partitions. Mirrors do not render live reflections. Counters, cubicle dividers, shelves and light fixtures can also leave their original footprints; floors, stairs and the structural shell stay in place.
+
+Hostile HQ starts each round with 16 closed doors across its offices, meeting rooms, and service rooms. Grab a door to pull it out of the frame and throw it as one piece. Spent doors cannot be picked up again, and supply restocks never replace them; all doors return at the start of the next round. The eight small offices have fixed wall nameplates beside their entrances.
 
 `office_arena.gd` builds a clearance-tested AStar3D navigation graph around authored furnishing envelopes. Bots select enemies, route between floors, seek objects when empty, aim with error using the next component's speed, throw quick/charged pieces, shove, and recover from stuck navigation. Each bot randomizes its skill between 0.55 and 0.85.
 

@@ -35,6 +35,7 @@ var _attack_at: float = 0.0
 var _shove_at: float = 0.0
 var _aim_error := Vector3.ZERO
 var _aim_at: float = 0.0
+var _door_throw_direction := Vector3.ZERO
 
 
 func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
@@ -48,9 +49,23 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 		_route.clear()
 		_choose_at = 0.0
 		_progress_at = 0.0
+		_door_throw_direction = Vector3.ZERO
 		return input
 	var feet: Vector3 = actor.global_position
 	var eye: Vector3 = feet + Vector3.UP * 1.4
+	if actor.weapon_kind == Catalog.OFFICE_DOOR and not _door_throw_direction.is_zero_approx():
+		var yaw := atan2(-_door_throw_direction.x, -_door_throw_direction.z)
+		actor.aim_yaw += clampf(wrapf(yaw - actor.aim_yaw, -PI, PI), -delta * 4.5, delta * 4.5)
+		actor.aim_pitch = move_toward(actor.aim_pitch, 0.0, delta * 3.0)
+		input["yaw"] = actor.aim_yaw
+		input["pitch"] = actor.aim_pitch
+		if actor.get_aim_direction().dot(_door_throw_direction) > 0.99:
+			game.perform_action(actor.actor_id, "quick_throw", {})
+			if actor.weapon_kind == Catalog.OFFICE_DOOR:
+				# Back away from the frame if the panel cannot clear it yet.
+				input["move"] = Vector2(0, -1)
+		return input
+	_door_throw_direction = Vector3.ZERO
 	var armed: bool = not actor.weapon_kind.is_empty() and not actor.remaining_parts.is_empty()
 	# A keyboard with only its carcass left is spent ammunition, not a weapon.
 	if actor.weapon_kind == "keyboard" and actor.remaining_parts.size() == 1 and actor.remaining_parts[0] == "case":
@@ -171,6 +186,18 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 			_route.clear()
 	# Body sweeps also handle dropped props and changes since graph construction.
 	if move.length_squared() > 0.01:
+		var door_query := PhysicsRayQueryParameters3D.create(eye, eye + move * 1.45, 1 | 4, actor.collision_rids())
+		var door_hit := actor.get_world_3d().direct_space_state.intersect_ray(door_query)
+		var door := door_hit.get("collider") as RumblePickup
+		if door and door.kind == Catalog.OFFICE_DOOR and door.planted and now >= _pickup_at:
+			_pickup_at = now + 0.35
+			game.perform_action(actor.actor_id, "pickup", {"id": door.pickup_id})
+			if actor.weapon_kind == Catalog.OFFICE_DOOR:
+				_door_throw_direction = door.global_basis.z
+				if _door_throw_direction.dot(move) > 0:
+					_door_throw_direction = -_door_throw_direction
+				_route_at = 0.0
+				return input
 		var sweep: Vector3 = move * 0.85
 		if _waypoint < _route.size():
 			# Sweep up ramps, but never down into the supporting plane when descending.
@@ -211,7 +238,7 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 		if actor.remaining_parts.is_empty() and now >= _pickup_at:
 			for id: int in game.projectiles:
 				var piece: RumbleProjectile = game.projectiles[id]
-				if not is_instance_valid(piece) or piece.armed or not piece.sleeping or piece.kind == "helicopter_key":
+				if not is_instance_valid(piece) or piece.armed or not piece.sleeping or piece.kind in ["helicopter_key", Catalog.OFFICE_DOOR]:
 					continue
 				if eye.distance_to(piece.global_position) <= 2.2 and _visible(actor, eye, piece.global_position, piece):
 					game.perform_action(actor.actor_id, "pickup_piece", {"id": id})
