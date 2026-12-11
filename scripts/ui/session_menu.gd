@@ -74,6 +74,8 @@ var _resume: Button
 var _leave: Button
 var _lobby_button: Button
 var _back: Button
+var _touch_footer: HBoxContainer
+var _scroll: ScrollContainer
 var _first_setting: HSlider
 var _status: Label
 var _save_timer: Timer
@@ -95,7 +97,8 @@ var _private_restart: Button
 
 func _ready() -> void:
 	layer = 100
-	get_window().min_size = Vector2i(800, 600)
+	if not touch_pointer:
+		get_window().min_size = Vector2i(800, 600)
 	add_to_group("session_menu")
 	_initialize_bindings()
 	_load_settings()
@@ -157,6 +160,7 @@ func open_private_options(maps: Dictionary, map_id: String, bots: int, max_bots:
 	_private_apply.text = "APPLY" if match_active else "START SESSION"
 	_private_restart.visible = match_active
 	_private_options.show()
+	_scroll.scroll_vertical = 0
 	_private_map.grab_focus()
 
 
@@ -437,14 +441,17 @@ func _build_ui() -> void:
 	_root.add_child(shade)
 	_panel = PanelContainer.new()
 	_root.add_child(_panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	_panel.add_child(scroll)
+	var layout := VBoxContainer.new()
+	_panel.add_child(layout)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(_scroll)
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 14)
-	scroll.add_child(content)
+	_scroll.add_child(content)
 	_home = VBoxContainer.new()
 	_home.add_theme_constant_override("separation", 12)
 	content.add_child(_home)
@@ -455,13 +462,14 @@ func _build_ui() -> void:
 	_button(_home, "SETTINGS", _show_settings.bind(true))
 	_leave = _button(_home, "LEAVE SESSION", _request_leave)
 	_leave.hide()
-	_button(_home, "QUIT TO DESKTOP", _quit)
+	if not OS.has_feature("web"):
+		_button(_home, "QUIT TO DESKTOP", _quit)
 	_label(_home, "The office keeps running while this menu is open.", 16)
 	_settings = VBoxContainer.new()
 	_settings.add_theme_constant_override("separation", 10)
 	content.add_child(_settings)
 	_label(_settings, "Settings", 28)
-	_slider("Mouse sensitivity", "mouse_sensitivity", 0.0001)
+	_slider("Look sensitivity" if touch_pointer else "Mouse sensitivity", "mouse_sensitivity", 0.0001)
 	_slider("Field of view", "fov", 1.0)
 	_slider("Master volume", "master_volume", 0.01)
 	_slider("SFX volume", "sfx_volume", 0.01)
@@ -483,7 +491,7 @@ func _build_ui() -> void:
 		player_name = _name_edit.text.strip_edges()
 		_changed()
 	)
-	if not _default_bindings.is_empty():
+	if not touch_pointer and not _default_bindings.is_empty():
 		_label(_settings, "CONTROLS", 20)
 		_binding_prompt = _label(_settings, "", 16)
 		_cancel_binding()
@@ -496,7 +504,19 @@ func _build_ui() -> void:
 			_binding_buttons[action] = [keys, pad]
 		_refresh_bindings()
 		_button(_settings, "RESTORE DEFAULT CONTROLS", restore_default_bindings)
-	_back = _button(_settings, "BACK", _show_settings.bind(false))
+	if touch_pointer:
+		_touch_footer = HBoxContainer.new()
+		layout.add_child(_touch_footer)
+		var up := _button(_touch_footer, "↑", _page.bind(-1))
+		up.accessibility_name = "Scroll up"
+		var down := _button(_touch_footer, "↓", _page.bind(1))
+		down.accessibility_name = "Scroll down"
+		up.custom_minimum_size.x = 56
+		down.custom_minimum_size.x = 56
+		_back = _button(_touch_footer, "Save & Back", _save_and_back)
+		_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		_back = _button(_settings, "BACK", _show_settings.bind(false))
 	_private_options = VBoxContainer.new()
 	_private_options.add_theme_constant_override("separation", 10)
 	content.add_child(_private_options)
@@ -588,11 +608,26 @@ func _button(parent: Node, text: String, callback: Callable) -> Button:
 	return button
 
 
+func _page(direction: int) -> void:
+	_scroll.scroll_vertical += direction * int(_scroll.size.y * 0.8)
+
+
+func _save_and_back() -> void:
+	if match_active:
+		save_settings()
+		_show_settings(false)
+	else:
+		close_menu()
+
+
 func _show_settings(enabled: bool) -> void:
 	_cancel_binding()
 	_private_options.hide()
 	_home.visible = not enabled
 	_settings.visible = enabled
+	if _touch_footer:
+		_touch_footer.visible = enabled
+	_scroll.scroll_vertical = 0
 	if enabled:
 		_first_setting.grab_focus()
 	else:

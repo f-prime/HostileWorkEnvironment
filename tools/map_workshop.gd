@@ -69,6 +69,8 @@ var _dragging := false
 var _drag_changed := false
 var _preview_visible := false
 var _current_path := DEFAULT_SAVE_PATH
+var _touch := preload("res://remake/touch_controls.gd").supported()
+var _has_file := false
 var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
 var _restoring_state := false
@@ -233,7 +235,7 @@ func _create_interface() -> void:
 	content.add_child(_preview_button)
 	_add_button(content, "Validate Map", _validate_map)
 	var save_row := HBoxContainer.new()
-	_add_button(save_row, "Save", _save_map)
+	_add_button(save_row, "Save", _save_current)
 	_add_button(save_row, "Save As", _show_save_dialog)
 	content.add_child(save_row)
 	_add_button(content, "Publish Map File", _publish_map)
@@ -276,7 +278,7 @@ func _configure_dimension_field(field: SpinBox, value: float) -> void:
 func _add_button(parent: Control, text: String, callback: Callable) -> void:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size.y = 34.0
+	button.custom_minimum_size.y = 52.0 if _touch else 34.0
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(callback)
 	parent.add_child(button)
@@ -303,6 +305,8 @@ func _update_drag_source(index: int) -> void:
 func _create_file_dialogs(parent: Node) -> void:
 	var map_directory := OS.get_user_data_dir().path_join("custom_maps")
 	DirAccess.make_dir_recursive_absolute(map_directory)
+	if _touch:
+		return
 	_save_dialog = FileDialog.new()
 	_save_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 	_save_dialog.access = FileDialog.ACCESS_USERDATA
@@ -880,14 +884,81 @@ func _display_name(kind: String) -> String:
 	return Catalog.display_name(kind)
 
 
+func _save_current() -> void:
+	if _touch and not _has_file:
+		_show_save_dialog()
+	else:
+		_save_map()
+
+
 func _show_save_dialog() -> void:
 	var file_name := _map_name.to_snake_case() if not _map_name.is_empty() else "untitled"
+	if _touch:
+		_touch_files(true, file_name.validate_filename())
+		return
 	_save_dialog.current_file = file_name + ".cfg"
 	_save_dialog.popup_centered_ratio(0.55)
 
 
 func _show_load_dialog() -> void:
+	if _touch:
+		_touch_files(false)
+		return
 	_load_dialog.popup_centered_ratio(0.55)
+
+
+func _touch_files(saving: bool, initial := "") -> void:
+	# A single tap selects a local draft; no desktop file browser or double-click.
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Save map" if saving else "Load map"
+	dialog.ok_button_text = "Save" if saving else "Load"
+	dialog.dialog_hide_on_ok = false
+	for button in [dialog.get_ok_button(), dialog.get_cancel_button()]:
+		button.custom_minimum_size = Vector2(120, 52)
+	add_child(dialog)
+	dialog.canceled.connect(dialog.queue_free)
+	var content := VBoxContainer.new()
+	dialog.add_child(content)
+	var name_field := LineEdit.new()
+	name_field.placeholder_text = "Map file name"
+	name_field.custom_minimum_size.y = 52
+	name_field.text = initial
+	name_field.editable = saving
+	content.add_child(name_field)
+	var message := _label("Saved on this device")
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(message)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(scroll)
+	var files := VBoxContainer.new()
+	files.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(files)
+	for file in DirAccess.get_files_at("user://custom_maps"):
+		if file.ends_with(".cfg"):
+			_add_button(files, file.get_basename(), func(): name_field.text = file.get_basename())
+	if not saving:
+		dialog.get_ok_button().disabled = files.get_child_count() == 0
+		message.text = "Tap a map to select it." if files.get_child_count() else "No saved maps on this device."
+	dialog.confirmed.connect(func():
+		var stem := name_field.text.strip_edges().trim_suffix(".cfg")
+		if stem.is_empty() or not stem.is_valid_filename():
+			message.text = "Enter a valid file name."
+			return
+		var path := "user://custom_maps".path_join(stem + ".cfg")
+		if saving:
+			if FileAccess.file_exists(path) and dialog.get_meta("overwrite", "") != path:
+				dialog.set_meta("overwrite", path)
+				message.text = "Tap Save again to replace %s." % stem
+				return
+			_save_map(path)
+		else:
+			_load_map(path)
+		dialog.queue_free()
+	)
+	var bounds := get_viewport().get_visible_rect().size
+	dialog.popup_centered(Vector2i(minf(520, bounds.x - 40), minf(460, bounds.y - 100)))
 
 
 func _save_map(path := _current_path) -> void:
@@ -900,6 +971,7 @@ func _save_map(path := _current_path) -> void:
 	var error := file.save(path)
 	if error == OK:
 		_current_path = path
+		_has_file = true
 		_status.text = "Saved custom map to %s. The Atrium files were not changed." % path
 	else:
 		_status.text = "Could not save map: %s" % error_string(error)
@@ -990,6 +1062,7 @@ func _load_map(path: String) -> void:
 	_objects = checked_fixtures
 	_structure = checked_structure
 	_current_path = path
+	_has_file = true
 	_floor_index = 0
 	_floor_picker.select(0)
 	_undo.clear()
@@ -1017,7 +1090,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_Y:
 				_redo_edit()
 			KEY_S:
-				_save_map()
+				_save_current()
 
 
 func _capture_state() -> Dictionary:

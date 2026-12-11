@@ -284,6 +284,7 @@ func _ready() -> void:
 		ui.set_custom_maps(_custom_map_names())
 		menu = preload("res://scripts/ui/session_menu.gd").new()
 		menu.hide_lobby_shortcut = true
+		menu.touch_pointer = TouchControls.supported()
 		add_child(menu)
 		menu.leave_requested.connect(leave_session)
 		menu.open_changed.connect(_menu_changed)
@@ -291,7 +292,7 @@ func _ready() -> void:
 		desk_view.ui = ui
 		desk_view.menu = menu
 		add_child(desk_view)
-		if TouchControls.supported():
+		if menu.touch_pointer:
 			var layer := CanvasLayer.new()
 			layer.layer = 80
 			add_child(layer)
@@ -299,7 +300,6 @@ func _ready() -> void:
 			touch.hold_delay = THROW_HOLD_DELAY
 			layer.add_child(touch)
 			desk_view.touch = touch
-			menu.touch_pointer = true
 			touch.action.connect(_touch_action)
 			touch.look.connect(_touch_look)
 			touch.tapped.connect(_touch_tap)
