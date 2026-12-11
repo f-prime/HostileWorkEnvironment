@@ -228,8 +228,45 @@ func _run() -> void:
 	var key_icon: TextureRect = game.ui._notices.back().node.get_child(0).get_child(1)
 	check(key_icon.get_child(0).has_node("KeyboardModel"), "a keycap KO uses a keyboard icon")
 
+	for limb in [2, 1]:
+		victim.reset_at(Vector3(0, 50, -6))
+		victim.health = 10.0
+		var body: RigidBody3D = victim._rig.bodies[limb]
+		game.projectile_serial += 1
+		var finishing_shot = game._spawn_shot(game.projectile_serial, 1, "chair", "base", 0.0,
+			Transform3D(Basis.IDENTITY, body.global_position), Vector3.FORWARD)
+		game._shot_contact(finishing_shot, body, body.global_position, Vector3.BACK)
+		var card: Node = game.ui._notices.back().node
+		check(card.get_child(0).accessibility_name.ends_with("(headshot)") == (limb == 2),
+			"only a finishing hit on the head is labeled a headshot")
+		game._remove_shot(finishing_shot)
 	check_scoring(actor, victim)
+	game.phase = "results"
+	game._update_local_ui(0.0)
+	check(game.ui._results_title.text.ends_with("/ EMPLOYEE OF THE MONTH"), "the winner award appears at the top of the results")
+	check_online_bot_spread(actor)
 	await finish()
+
+
+func check_online_bot_spread(actor: RumbleActor) -> void:
+	var prop: RumblePickup = game._new_pickup("chair", Catalog.component_ids("chair"), Transform3D(Basis.IDENTITY, Vector3(7, 51, 3)))
+	var center := actor.interaction_eye()
+	actor.is_bot = true
+	var hits: Array[int] = []
+	for online in [false, true]:
+		game.dedicated = online
+		seed(2720)
+		var landed := 0
+		for i in 5000:
+			var direction: Vector3 = game._throw_direction(actor, prop, center, Vector3.UP)
+			if direction.dot(Vector3.UP) >= cos(deg_to_rad(4.0)):
+				landed += 1
+		hits.append(landed)
+	game.dedicated = false
+	actor.is_bot = false
+	game._remove_drop(prop.pickup_id)
+	check(hits[0] > 0 and absf(float(hits[1]) / float(hits[0]) - 0.8) < 0.04,
+		"online bot spread lands about 20%% fewer throws in a fixed target cone (%d vs %d)" % [hits[1], hits[0]])
 
 
 func check_scoring(killer: RumbleActor, victim: RumbleActor) -> void:

@@ -184,7 +184,7 @@ func _run() -> void:
 	var state: Dictionary = game._snapshot()
 	check(state.has("minions") and state.minions.size() == game.minions.size(), "snapshot replicates CRT bots")
 
-	# One computer's worth at a time: a new monitor waits until the old set is gone.
+	# One computer's worth at a time: a new monitor throws parts while the old set is out.
 	game._clear_minions()
 	actor.reset_at(Vector3(0, 50.05, 0))
 	victim.reset_at(Vector3(30, 50.05, 30))
@@ -196,12 +196,13 @@ func _run() -> void:
 	check(game.minions.size() == 2, "the same monitor keeps deploying its set")
 	await arm_monitor(actor)
 	aim_at(actor, Vector3(0, 50.05, -10))
-	var blocked_shots: int = game.projectiles.size()
+	var prior_shots: int = game.projectiles.size()
 	throw_part(1)
-	check(game.minions.size() == 2 and actor.remaining_parts.size() == 4 and game.projectiles.size() == blocked_shots, "a new monitor cannot launch while the old set is out")
+	check(game.minions.size() == 2 and actor.remaining_parts.size() == 3 and game.projectiles.size() == prior_shots + 1,
+		"a new monitor throws a part without spawning another bot while the old set is out")
 	game._clear_minions()
 	throw_part(1)
-	check(game.minions.size() == 1 and actor.remaining_parts.size() == 3, "the new monitor launches once the old set is gone")
+	check(game.minions.size() == 1 and actor.remaining_parts.size() == 2, "the new monitor deploys a bot once the old set is gone")
 	# NPC employees throw the new monitor as normal pieces instead of stalling.
 	await arm_monitor(victim)
 	aim_at(victim, Vector3(30, 50.05, 20))

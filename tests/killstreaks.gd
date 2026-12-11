@@ -195,6 +195,8 @@ func check_plane_damage(player, victim) -> void:
 	splash.protected_until = 0.0
 	await physics_frame
 	var plane = game._spawn_plane(1, start, 0.0, 0.0, true)
+	check(plane.pilot_camera.position.y >= 0.3 and plane.pilot_camera.position.z > 0.0,
+		"paper airplane camera follows from behind and above the plane")
 	var detonated: bool = plane.simulate(0.4, Vector2.ZERO, 0.0, 0.0)
 	check(detonated and plane.impact_actor_id == victim.actor_id, "plane ignores its owner and detonates on a direct employee hit")
 	splash.reset_at(plane.global_position + Vector3.RIGHT * 2.5 - Vector3.UP)

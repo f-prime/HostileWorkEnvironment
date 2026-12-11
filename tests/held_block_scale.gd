@@ -137,6 +137,7 @@ func _run() -> void:
 		and is_equal_approx(wreck.damage, float(spec.damage)), "throw launches a full-size wreck with original stats")
 	if wreck:
 		game._remove_shot(wreck)
+	await physics_frame
 
 	var book_ids := Catalog.component_ids("bookcase")
 	var bookcase: RumblePickup = game._new_pickup("bookcase", book_ids, home)

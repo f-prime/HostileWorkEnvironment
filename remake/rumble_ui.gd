@@ -82,7 +82,6 @@ var _notices: Array[Dictionary] = []
 var _results: PanelContainer
 var _results_title: Label
 var _countdown: Label
-var _awards: Label
 var _results_rows: VBoxContainer
 var _scoreboard: PanelContainer
 var _scoreboard_rows: VBoxContainer
@@ -830,8 +829,6 @@ func _build_reports() -> void:
 	_results_title = _label(column, "PERFORMANCE REVIEW", 30)
 	_results_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_results_rows = _table(column)
-	_awards = _wrap(_label(column, "", 14, ORANGE))
-	_awards.custom_minimum_size.y = 42
 	_countdown = _label(column, "", 13, MUTED)
 	var actions := _box(column, true)
 	_button(actions, "LEAVE", func() -> void: leave_requested.emit())
@@ -1456,9 +1453,6 @@ func show_results(entries: Array, headline: String, countdown: float) -> void:
 		return
 	_results_signature = signature
 	_fill_rows(_results_rows, ordered)
-	_awards.text = ""
-	if not ordered.is_empty():
-		_awards.text = "EMPLOYEE OF THE MONTH / %s" % str(ordered[0].name).left(24)
 
 
 func set_scoreboard(entries: Array, visible: bool) -> void:
@@ -1486,15 +1480,19 @@ func notify(text: String, kind: String = "info") -> void:
 	body.max_lines_visible = 3
 
 
-func show_knockout(attacker: String, victim: String, weapon: String) -> void:
+func show_knockout(attacker: String, victim: String, weapon: String, headshot := false) -> void:
 	var row := _box(_notice_card("ko"), true)
 	row.add_theme_constant_override("separation", 4)
 	var weapon_name := WeaponCatalog.display_name(weapon) if weapon in WeaponCatalog.KINDS else weapon.replace("_", " ")
 	row.accessibility_name = "%s knocked out %s with %s" % [attacker, victim, weapon_name]
+	if headshot:
+		row.accessibility_name += " (headshot)"
 	var killer := _label(row, attacker, 14)
 	killer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_add_kill_icon(row, weapon)
 	var defeated := _label(row, victim, 14)
+	if headshot:
+		_label(row, "HEADSHOT", 10, ORANGE)
 	for name_label: Label in [killer, defeated]:
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

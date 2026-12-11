@@ -7,6 +7,8 @@ const OFFSETS := [Vector3.ZERO, Vector3(-0.48, 0, -0.10), Vector3(0.40, 0, 0.04)
 	Vector3(0.58, 0, -0.44), Vector3(0.50, 0, -0.29), Vector3(0.30, 0, -0.28)]
 const STRAW := 4
 const STRAW_LENGTH := 0.25
+const PELLET_SPEED := 24.0
+const PELLET_LIFETIME := 0.8
 const STRAW_RADIUS := 0.008
 const PELLET_RADIUS := 0.016
 const PELLET_STICK_SECONDS := 5.0
@@ -380,8 +382,14 @@ func _shoot_spitball(employees: Dictionary) -> void:
 		_stick_pellet(hit)
 		return
 	pellet.global_position = muzzle
-	pellet_velocity = -aim().z * 24.0
-	pellet_left = 0.8
+	var sight_origin := eye()
+	var forward := -aim().z
+	var far_point := sight_origin + forward * (PELLET_SPEED * PELLET_LIFETIME)
+	var sight_hit := _flight_contact(sight_origin, far_point, employees, true)
+	var target: Vector3 = sight_hit.get("position", far_point)
+	var direction := muzzle.direction_to(target) if (target - muzzle).dot(forward) > 0.0 else forward
+	pellet_velocity = direction * PELLET_SPEED
+	pellet_left = PELLET_LIFETIME
 	pellet.show()
 
 
@@ -518,7 +526,6 @@ func _step_pellet(delta: float, employees: Dictionary) -> void:
 	var travel_time := minf(delta, pellet_left)
 	pellet_left = maxf(0.0, pellet_left - delta)
 	var from := pellet.global_position
-	pellet_velocity += Vector3.DOWN * 3.0 * travel_time
 	var to := from + pellet_velocity * travel_time
 	var hit := _flight_contact(from, to, employees, true)
 	if not hit.is_empty():

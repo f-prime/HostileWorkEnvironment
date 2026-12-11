@@ -46,6 +46,23 @@ func run() -> void:
 		return
 	game.perform_action(1, "pickup", {"id":shelf.pickup_id})
 	game._drive_holds()
+	var low_ceiling := StaticBody3D.new()
+	var ceiling_shape := CollisionShape3D.new()
+	var ceiling_box := BoxShape3D.new()
+	ceiling_box.size = Vector3(8.0, 0.6, 8.0)
+	ceiling_shape.shape = ceiling_box
+	low_ceiling.add_child(ceiling_shape)
+	game.add_child(low_ceiling)
+	low_ceiling.position = Vector3(0.0, 51.95, 0.0)
+	await physics_frame
+	game.attack_ready.erase(1)
+	game.perform_action(1, "quick_throw", {})
+	if not shelf.freeze or shelf.holder_id != 1 or shelf.wind_owner != 0:
+		push_error("Bookcase released at full size in a space too small for it")
+		quit(1)
+		return
+	low_ceiling.free()
+	await physics_frame
 	game.attack_ready.erase(1)
 	game.perform_action(1, "quick_throw", {})
 	if shelf.holder_id != 0 or shelf.wind_owner != 1 or shelf.remaining_parts.size() != 32 or book in shelf.remaining_parts:

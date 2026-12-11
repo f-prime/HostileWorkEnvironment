@@ -18,7 +18,7 @@ const Personnel = preload("res://remake/personnel.gd")
 const ArenaBallot = preload("res://remake/arena_ballot.gd")
 const CustomMapLibrary = preload("res://remake/custom_map_library.gd")
 const StudioSplash = preload("res://remake/studio_splash.gd")
-const PROTOCOL := 46
+const PROTOCOL := 47
 const KO_POINTS := 100
 const ASSIST_POINTS := 25
 const ASSIST_DAMAGE := 40.0
@@ -78,6 +78,7 @@ const LIMB_HIT_DAMAGE_SCALE := 0.75
 ## throw one normal piece immediately, so rapid clicks never build power.
 const THROW_HOLD_DELAY := 0.15
 const BOT_THROW_SPREAD := deg_to_rad(6.0)
+const ONLINE_BOT_ACCURACY := 0.8
 const BOT_NAMES := ["Pat from Payroll", "The Intern", "Reply All", "Lunch Thief", "Middle Management", "HR Representative", "Last-Minute Larry"]
 
 var arena: RumbleArena
@@ -302,7 +303,8 @@ func _ready() -> void:
 			touch.look.connect(_touch_look)
 			touch.interrupted.connect(_cancel_touch)
 		desk_view.prop_action.connect(func(action: String, index: int) -> void:
-			_send_action(action, {"index": index, "round": round_number, "desk_y": desk_view.yaw, "desk_p": desk_view.pitch}))
+			_send_action(action, {"index": index, "round": round_number, "desk_y": desk_view.yaw, "desk_p": desk_view.pitch,
+				"peek": desk_view.peeking(), "lean": desk_view.leaning()}))
 		ui.name_input.text = menu.player_name
 		ui.join_requested.connect(join_game)
 		ui.private_session_requested.connect(_open_private_options)
@@ -797,7 +799,9 @@ func _spawn_actor(id: int, nickname: String, bot: bool) -> RumbleActor:
 	if multiplayer.is_server() and not private_session and phase in ["running", "overtime"]:
 		_give_starter(actor)
 	if bot:
-		brains[id] = Bot.new()
+		var brain := Bot.new()
+		brain.aim_spread_scale = bot_aim_spread_scale()
+		brains[id] = brain
 		if multiplayer.is_server():
 			loadouts[id] = LoadoutRules.random_npc()
 	if actor.is_local:
@@ -1289,14 +1293,7 @@ func _predict_throw(actor: RumbleActor, charge: float) -> int:
 	var art := prop.component_art(part)
 	if not art or not art.visible:
 		return 0
-	local_release_serial += 1
-	actor.animate_action("fire")
-	audio.play_part(actor.camera.global_position, spec, true, true)
-	if part == "memo":
-		actor.kick_launcher_view()
 	var whole := prop.throws_whole(part)
-	var ghost := Node3D.new()
-	add_child(ghost)
 	var source := art.global_transform
 	var center: Vector3 = source * spec.bounds.get_center()
 	var frame := Transform3D(source.basis.orthonormalized(), source.origin)
@@ -1305,7 +1302,18 @@ func _predict_throw(actor: RumbleActor, charge: float) -> int:
 	if whole:
 		release_frame = prop.full_size_pose()
 		frame = release_frame.translated(source.origin - prop.global_position)
-		center = frame * spec.bounds.get_center()
+		center = release_frame * Catalog.assembly_bounds(prop.kind, prop.remaining_parts).get_center()
+	var direction := Basis(Vector3.UP, local_yaw) * Basis(Vector3.RIGHT, local_pitch) * Vector3.FORWARD
+	var offset := _throw_release_offset(actor, prop, release_frame, center, whole, direction)
+	if not offset.is_finite():
+		return 0
+	local_release_serial += 1
+	actor.animate_action("fire")
+	audio.play_part(actor.camera.global_position, spec, true, true)
+	if part == "memo":
+		actor.kick_launcher_view()
+	var ghost := Node3D.new()
+	add_child(ghost)
 	ghost.global_transform = frame
 	var unscale := frame * source.affine_inverse()
 	var originals: Array[Node3D] = []
@@ -1317,8 +1325,6 @@ func _predict_throw(actor: RumbleActor, charge: float) -> int:
 			copy.global_transform = unscale * original.global_transform
 			originals.append(original)
 			original.hide()
-	var direction := Basis(Vector3.UP, local_yaw) * Basis(Vector3.RIGHT, local_pitch) * Vector3.FORWARD
-	var offset := _throw_release_offset(actor, prop, release_frame, center, whole, direction)
 	ghost.global_position += offset
 	center += offset
 	direction = _throw_direction(actor, prop, center, direction)
@@ -1830,7 +1836,9 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 				crane.strike(RIFLE_DAMAGE)
 			var rifle_target := _actor_for(rifle_collider)
 			if rifle_target and rifle_target.actor_id != id and rifle_target.health > 0.0:
-				_damage(rifle_target, id, RIFLE_DAMAGE * _direct_hit_scale(rifle_collider), direction * 4.0, "m16", at)
+				var zone := _direct_hit_zone(rifle_collider)
+				_damage(rifle_target, id, RIFLE_DAMAGE * _direct_hit_scale(zone), direction * 4.0, "m16", at,
+					"", true, false, zone == Actor.ActiveRagdoll.HitZone.HEAD)
 			_broadcast("combat_event", ["rifle_fire", id, rifle_target.actor_id if rifle_target else 0, at, "m16"])
 		"grapple":
 			var target := _grapple_candidate(actor)
@@ -1929,14 +1937,8 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			var release_id := int(payload.get("release_id", 0))
 			if release_id > 0:
 				actor.set_meta("last_release", release_id)
-			var deploys_minion := actor.weapon_kind == MINION_KIND and uses_alt(id, MINION_KIND) and minions.size() < MAX_MINIONS
-			if deploys_minion and _other_minion_batch_alive(id, prop):
-				# One computer's worth of CRT bots at a time: a new monitor waits until the old set is gone.
-				if actor.is_bot:
-					deploys_minion = false
-				else:
-					_action_notice(id, "Your Mini Computers from the last monitor are still out.")
-					return
+			var deploys_minion := actor.weapon_kind == MINION_KIND and uses_alt(id, MINION_KIND) \
+				and minions.size() < MAX_MINIONS and not _other_minion_batch_alive(id, prop)
 			var spec := Catalog.component(actor.weapon_kind, component_id)
 			if prop.kind == "helicopter_key" or component_id == "memo":
 				charge = 0.0
@@ -1946,8 +1948,11 @@ func perform_action(id: int, action: String, payload: Dictionary = {}) -> void:
 			var whole := prop.throws_whole(component_id)
 			var frame := prop.full_size_pose() if whole else Transform3D(release.basis, release.origin - release.basis * spec.bounds.get_center())
 			if whole:
-				release.origin = frame * spec.bounds.get_center()
+				release.origin = frame * Catalog.assembly_bounds(prop.kind, prop.remaining_parts).get_center()
 			var offset := _throw_release_offset(actor, prop, frame, release.origin, whole)
+			if not offset.is_finite():
+				_action_notice(id, "There is no room to throw this here.")
+				return
 			release.origin += offset
 			direction = _throw_direction(actor, prop, release.origin, direction)
 			var inherited := prop.component_velocity(component_id)
@@ -2233,8 +2238,12 @@ func _actor_for(collider: Object) -> RumbleActor:
 	return collider.get_meta("actor") as RumbleActor if collider is Node and collider.has_meta("actor") else null
 
 
-func _direct_hit_scale(collider: Object) -> float:
-	match collider.get_meta("hit_zone", Actor.ActiveRagdoll.HitZone.BODY):
+func _direct_hit_zone(collider: Object) -> int:
+	return int(collider.get_meta("hit_zone", Actor.ActiveRagdoll.HitZone.BODY))
+
+
+func _direct_hit_scale(zone: int) -> float:
+	match zone:
 		Actor.ActiveRagdoll.HitZone.HEAD:
 			return HEAD_HIT_DAMAGE_SCALE
 		Actor.ActiveRagdoll.HitZone.LIMB:
@@ -2255,6 +2264,11 @@ func _aim_query(actor: RumbleActor, distance: float, direction := Vector3.ZERO, 
 	return get_world_3d().direct_space_state.intersect_ray(query)
 
 
+func bot_aim_spread_scale() -> float:
+	# Spread is sampled over a disk, so its area grows with the square of the radius.
+	return 1.0 / sqrt(ONLINE_BOT_ACCURACY) if dedicated and not private_session else 1.0
+
+
 func _throw_direction(actor: RumbleActor, prop: RumblePickup, center: Vector3, direction: Vector3, bot_spread := true) -> Vector3:
 	var eye := actor.interaction_eye()
 	var query := PhysicsRayQueryParameters3D.create(eye, eye + direction * 75.0, 1 | 2 | 4 | RoofAccess.HELICOPTER_LAYER | Shot.BOSS_LAYER, actor.collision_rids() + _pickup_rids(prop))
@@ -2265,7 +2279,7 @@ func _throw_direction(actor: RumbleActor, prop: RumblePickup, center: Vector3, d
 	if actor.is_bot and bot_spread:
 		# Sample a cone around the actual release direction; close throws stay tighter.
 		var spread: float = BOT_THROW_SPREAD * smoothstep(2.0, 10.0, aim_at.distance_to(eye)) \
-			* Bot.AIM_SCALE[private_bot_difficulty if private_session else Bot.Difficulty.NORMAL]
+			* Bot.AIM_SCALE[private_bot_difficulty if private_session else Bot.Difficulty.NORMAL] * bot_aim_spread_scale()
 		var up := Vector3.RIGHT if absf(launch.y) > 0.99 else Vector3.UP
 		var basis := Basis.looking_at(launch, up)
 		var lateral := Vector2.from_angle(randf() * TAU) * tan(spread * sqrt(randf()))
@@ -2273,8 +2287,8 @@ func _throw_direction(actor: RumbleActor, prop: RumblePickup, center: Vector3, d
 	return launch
 
 
-## Detach at the physical component unless the grip has clipped or lagged
-## behind. In tight quarters release near the holder and let physics hit the wall.
+## Detach at the physical component unless the grip has clipped or lagged behind.
+## A whole assembly must have room to regain its full size before it can launch.
 func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, frame: Transform3D, center: Vector3, whole: bool, aim := Vector3.ZERO) -> Vector3:
 	var eye := actor.interaction_eye()
 	if aim.is_zero_approx():
@@ -2285,6 +2299,8 @@ func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, frame: Transf
 	var space := get_world_3d().direct_space_state
 	var chest := actor.global_position + Vector3.UP * 1.2
 	var candidates: Array[Vector3] = [center, chest + aim * 0.35, chest, chest - aim * 0.4, eye]
+	if whole:
+		candidates = [center, chest + aim * 1.25, chest + aim * 1.75]
 	var raised: Array[Vector3] = []
 	var parapet_span := 0.0
 	if map_id == "annex" and actor.position.y > Arena.SECOND_FLOOR_Y - 0.15:
@@ -2299,8 +2315,13 @@ func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, frame: Transf
 		if actor.position.distance_to(candidate) > 4.5 or not _line_clear(eye, candidate):
 			continue
 		var offset := candidate - center
-		var clear := true
 		var lifted := candidate in raised
+		if whole:
+			if not _clear_release(actor, prop, frame.translated(offset)):
+				continue
+			if not lifted:
+				return offset
+		var clear := true
 		var travel := _throw_direction(actor, prop, candidate, aim, false) * parapet_span if lifted else Vector3.ZERO
 		for entry in shapes:
 			var fraction := RumblePickup.clear_visual_travel(space, entry.shape, frame.translated(offset) * entry.transform, travel, excluded)
@@ -2309,7 +2330,7 @@ func _throw_release_offset(actor: RumbleActor, prop: RumblePickup, frame: Transf
 				break
 		if clear:
 			return offset
-	return eye - center
+	return Vector3.INF if whole else eye - center
 
 
 func _hold_pose(actor: RumbleActor, prop: RumblePickup) -> Transform3D:
@@ -3557,7 +3578,8 @@ func _can_damage(target: RumbleActor, attacker: int) -> bool:
 
 func _thrown_hit(target: RumbleActor, shot: RumbleProjectile, collider: Object, at: Vector3) -> void:
 	var impulse := shot.impact_velocity.normalized() * shot.knockback
-	var damage := shot.damage * _direct_hit_scale(collider)
+	var zone := _direct_hit_zone(collider)
+	var damage := shot.damage * _direct_hit_scale(zone)
 	var repeat_hit := false
 	var volley: Dictionary = shot.get_meta("key_volley", {})
 	if not volley.is_empty() and _can_damage(target, shot.owner_id):
@@ -3567,10 +3589,10 @@ func _thrown_hit(target: RumbleActor, shot: RumbleProjectile, collider: Object, 
 		damage *= lerpf(1.0, 0.35, clampf((origin.distance_to(at) - 3.0) / 9.0, 0.0, 1.0))
 		if repeat_hit:
 			impulse = Vector3.ZERO
-	_damage(target, shot.owner_id, damage, impulse, shot.kind, at, "", false, repeat_hit)
+	_damage(target, shot.owner_id, damage, impulse, shot.kind, at, "", false, repeat_hit, zone == Actor.ActiveRagdoll.HitZone.HEAD)
 
 
-func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3, weapon: String, at: Vector3 = Vector3.INF, component: String = "", can_stagger := true, repeat_hit := false) -> void:
+func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3, weapon: String, at: Vector3 = Vector3.INF, component: String = "", can_stagger := true, repeat_hit := false, headshot := false) -> void:
 	var food_poison := attacker == 0 and weapon == "food_poison"
 	if food_poison:
 		if phase not in ["running", "overtime"] or target.health <= 0.0:
@@ -3590,7 +3612,7 @@ func _damage(target: RumbleActor, attacker: int, amount: float, impulse: Vector3
 		target._rig.scatter(impulse)
 	if lethal or not repeat_hit:
 		_broadcast("combat_event", ["ko" if lethal else "hit", attacker, target.actor_id,
-			at if at.is_finite() else target.position + Vector3.UP, weapon, component, "hard", 0.0 if repeat_hit else 0.55])
+			at if at.is_finite() else target.position + Vector3.UP, weapon, component, "hard", 0.0 if repeat_hit else 0.55, 0, lethal and headshot])
 	if lethal:
 		target.coffee_until = 0.0
 		if target.riding:
@@ -3893,7 +3915,7 @@ func _line_clear(from: Vector3, to: Vector3) -> bool:
 
 
 @rpc("authority", "call_remote", "reliable")
-func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: String, component_id: String = "", surface: String = "hard", strength: float = 0.55, release_id := 0) -> void:
+func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: String, component_id: String = "", surface: String = "hard", strength: float = 0.55, release_id := 0, headshot := false) -> void:
 	var actor: RumbleActor = actors.get(who)
 	var predicted := actor and actor.is_local and not multiplayer.is_server() and (kind == "charge" or (kind == "fire" and release_id > 0))
 	if actor and not predicted and kind in ["charge", "fire", "shove", "punch"]:
@@ -4005,7 +4027,7 @@ func combat_event(kind: String, who: int, victim: int, at: Vector3, weapon: Stri
 			if target:
 				target.impact_feedback(0.6)
 				if kind == "ko" and actor:
-					ui.show_knockout(actor.nickname, target.nickname, weapon)
+					ui.show_knockout(actor.nickname, target.nickname, weapon, headshot)
 			audio.play_body_contact(at, kind == "ko", victim == multiplayer.get_unique_id())
 			if who == multiplayer.get_unique_id():
 				if strength > 0.0:
@@ -4198,7 +4220,7 @@ func _update_local_ui(delta: float) -> void:
 	actor.set_meta("shielding", is_shielding(actor))
 	if phase == "results":
 		var entries := standings()
-		var winner := "%s / EMPLOYEE OF THE ROUND" % entries[0].name if not entries.is_empty() else "NO EMPLOYEE OF THE ROUND"
+		var winner := "%s / EMPLOYEE OF THE MONTH" % entries[0].name if not entries.is_empty() else "NO EMPLOYEE OF THE MONTH"
 		if entries.size() > 1 and entries[0].score == entries[1].score:
 			winner = "SHARED CREDIT / A DRAW"
 		ui.show_results(entries, winner, remaining)
@@ -4336,9 +4358,12 @@ func _update_local_ui(delta: float) -> void:
 	if crane and not actor.riding and phase in ["running","overtime"]:
 		match crane.prompt(actor):
 			"key": prompt = "%s  TAKE CRANE KEY" % interact_key
-			"board": prompt = "%s  ENTER CRANE" % interact_key
+			"board": prompt = "%s  %s CRANE" % [interact_key, "ENTER" if crane.unlocked else "UNLOCK & ENTER"]
 			"locked": prompt = "CRANE LOCKED / KEY AT DISPATCH"
 			"exit": prompt = "MOVE: SWING / EXTEND   %s: MAGNET   %s: EXIT" % [attack_binding, interact_key]
+			_:
+				if crane.carrier == actor.actor_id and prompt.is_empty():
+					prompt = "CRANE KEY / APPROACH THE YELLOW CAB" if crane.hp > 0.0 else "CRANE OUT OF SERVICE"
 	ui.update_killstreaks(available_tiers, active_tiers, next_tier)
 	if OS.has_feature("web") and not touch and not menu.is_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		prompt = "CLICK TO LOOK AROUND"

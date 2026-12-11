@@ -99,20 +99,22 @@ func _build_art() -> void:
 
 	var skin := _material(Color("c89670"), 0.75)
 	var hair := _material(Color("2a2420"), 0.9)
-	var shirt := _material(Color("d8d4c6"), 0.85)
-	var vest := _material(Color("2f7d6a"), 0.7)
-	var pants := _material(Color("3b4048"), 0.85)
+	var coveralls := _material(Color("344f68"), 0.85)
+	var trim := _material(Color("253c52"), 0.85)
+	var gloves := _material(Color("c79b43"), 0.7)
 	var shoe := _material(Color("1f2226"), 0.6)
 	var badge := _material(Catalog.AMBER, 0.4, 0.35)
 
-	# Hips and torso, with a high-visibility vest and a laminated badge.
+	# Work coveralls with chest pockets, a zipper and a name patch.
 	var hips := Node3D.new()
 	hips.position = Vector3(0, 0.92, 0)
 	_art.add_child(hips)
-	_box(Vector3(0.30, 0.18, 0.22), Vector3(0, 0.02, 0), pants, hips)
-	_box(Vector3(0.42, 0.50, 0.24), Vector3(0, 0.36, 0), shirt, hips)
-	_box(Vector3(0.44, 0.30, 0.26), Vector3(0, 0.40, 0), vest, hips)
-	_box(Vector3(0.10, 0.12, 0.02), Vector3(0.11, 0.44, -0.135), badge, hips)
+	_box(Vector3(0.30, 0.18, 0.22), Vector3(0, 0.02, 0), coveralls, hips)
+	_box(Vector3(0.42, 0.50, 0.24), Vector3(0, 0.36, 0), coveralls, hips)
+	_box(Vector3(0.018, 0.43, 0.015), Vector3(0, 0.38, -0.125), trim, hips)
+	for side in [-1.0, 1.0]:
+		_box(Vector3(0.12, 0.10, 0.02), Vector3(side * 0.12, 0.39, -0.125), trim, hips)
+	_box(Vector3(0.11, 0.035, 0.02), Vector3(0.12, 0.48, -0.125), badge, hips)
 
 	# Neck and head; the face is a lighter panel so the silhouette reads forward.
 	_box(Vector3(0.12, 0.10, 0.12), Vector3(0, 0.66, 0), skin, hips)
@@ -121,6 +123,8 @@ func _build_art() -> void:
 	hips.add_child(_head)
 	_sphere(0.135, Vector3.ZERO, skin, _head)
 	_box(Vector3(0.24, 0.12, 0.22), Vector3(0, 0.09, 0.01), hair, _head)
+	_box(Vector3(0.27, 0.09, 0.25), Vector3(0, 0.13, 0), coveralls, _head)
+	_box(Vector3(0.25, 0.025, 0.13), Vector3(0, 0.09, -0.16), trim, _head)
 	_box(Vector3(0.20, 0.04, 0.02), Vector3(0, 0.0, -0.12), _material(Color("3a2f28"), 0.5), _head)
 
 	# Legs hang from hip pivots so they can swing while she walks.
@@ -128,7 +132,7 @@ func _build_art() -> void:
 		var leg := Node3D.new()
 		leg.position = Vector3(0.10 * side, 0.86, 0)
 		_art.add_child(leg)
-		_box(Vector3(0.15, 0.78, 0.17), Vector3(0, -0.38, 0), pants, leg)
+		_box(Vector3(0.15, 0.78, 0.17), Vector3(0, -0.38, 0), coveralls, leg)
 		_box(Vector3(0.16, 0.09, 0.27), Vector3(0, -0.79, -0.045), shoe, leg)
 		_legs.append(leg)
 
@@ -137,8 +141,8 @@ func _build_art() -> void:
 		var arm := Node3D.new()
 		arm.position = Vector3(0.25 * side, 1.50, 0)
 		_art.add_child(arm)
-		_box(Vector3(0.11, 0.52, 0.13), Vector3(0, -0.24, 0), shirt, arm)
-		_box(Vector3(0.12, 0.10, 0.12), Vector3(0, -0.53, 0), skin, arm)
+		_box(Vector3(0.11, 0.52, 0.13), Vector3(0, -0.24, 0), coveralls, arm)
+		_box(Vector3(0.12, 0.10, 0.12), Vector3(0, -0.53, 0), gloves, arm)
 		_arms.append(arm)
 
 	_nameplate = Label3D.new()
@@ -147,7 +151,7 @@ func _build_art() -> void:
 	_nameplate.pixel_size = 0.006
 	_nameplate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_nameplate.modulate = Color(0.72, 0.94, 0.82)
-	_nameplate.text = "FLOOR MANAGER"
+	_nameplate.text = "JANITOR"
 	add_child(_nameplate)
 
 

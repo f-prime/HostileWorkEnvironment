@@ -40,7 +40,8 @@ func run() -> void:
 			game._release_hold(1,false)
 		tested[prop.kind] = true
 	check(tested.size() == 6,"Every salvage type exercised")
-	driver.set_pose(crane.ENTRY,0,0)
+	driver.set_pose(crane.BASE + Vector3.RIGHT * 2.45, 0, 0)
+	check(crane.prompt(driver) == "locked", "The far side of the cab is an interaction point")
 	game.perform_action(1,"crane_interact")
 	check(crane.pilot == 0,"Cab starts locked")
 	game.active_round_play = 60
@@ -54,7 +55,8 @@ func run() -> void:
 	crane.step(0.05)
 	game.perform_action(1,"crane_interact")
 	check(crane.carrier == 1,"A fallen key carrier drops the key")
-	driver.set_pose(crane.ENTRY,0,0)
+	driver.set_pose(crane.BASE + Vector3.RIGHT * 2.45, 0, 0)
+	check(crane.prompt(driver) == "board", "The key carrier can enter from the far side of the cab")
 	game.perform_action(1,"crane_interact")
 	driver.health = 65.0
 	driver.protected_until = 0.0

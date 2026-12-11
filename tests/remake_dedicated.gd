@@ -13,7 +13,9 @@ var custom_map_path := ""
 
 
 func physics_checks(authoritative: bool) -> void:
-	check(game.PROTOCOL == 46, "Protocol 46: replicated guard stamina and exhaustion")
+	check(game.PROTOCOL == 47, "Protocol 47: headshot knockouts")
+	check(is_equal_approx(game.bot_aim_spread_scale(), 1.0 / sqrt(0.8) if authoritative else 1.0),
+		"Only the dedicated server widens the bot aim spread")
 	var state: Dictionary = game._snapshot()
 	check(state.frame is int and state.supplies.size() == game.arena.pickup_spawns.size() and state.planes.is_empty(), "frame, supplies, and empty plane state")
 	for data: Dictionary in state.actors:

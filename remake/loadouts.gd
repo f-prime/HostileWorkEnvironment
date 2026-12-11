@@ -7,7 +7,7 @@ const Catalog = preload("res://remake/weapon_catalog.gd")
 ## Kinds with an alt ability. Anything else only has its default throw.
 const ALTS := {
 	"chair": {"name": "Hot Seat", "summary": "Deals 30% less throw damage. A hit pins the target in a chair for half a second."},
-	"monitor": {"name": "Mini Computers", "summary": "Each part deploys a walking CRT bot that hunts enemies."},
+	"monitor": {"name": "Mini Computers", "summary": "Deploy a set of CRT bots that hunt enemies. Extra parts throw normally while the set is out."},
 	"table": {"name": "Riot Shield", "summary": "Automatically blocks up to two frontal hits while carried. Use Place Shield to set it down as cover."},
 }
 ## Perks are bought like alts but are not tied to an item.

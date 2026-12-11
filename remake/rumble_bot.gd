@@ -11,6 +11,7 @@ const LEAD_SCALE := [0.55, 1.0, 1.4]
 const FOLLOW_UP_SCALE := [1.8, 1.0, 0.6]
 
 var difficulty: int = Difficulty.NORMAL
+var aim_spread_scale := 1.0
 var skill: float = randf_range(0.45, 0.75)
 var _enemy_id: int = 0
 var _pickup_id: int = -1
@@ -229,7 +230,7 @@ func think(delta: float, actor: RumbleActor, game: Node3D) -> Dictionary:
 			flight = minf(distance / (float(component.speed) * charge_factor), 1.5)
 		var lead: float = 1.0 if crt_target else minf(1.0, skill * LEAD_SCALE[difficulty])
 		aim = enemy.global_position + Vector3.UP * target_height + enemy.velocity * flight * lead \
-			+ (Vector3.ZERO if crt_target else _aim_error * AIM_SCALE[difficulty]) - eye
+			+ (Vector3.ZERO if crt_target else _aim_error * AIM_SCALE[difficulty] * aim_spread_scale) - eye
 	if aim.length_squared() > 0.001:
 		var yaw: float = atan2(-aim.x, -aim.z)
 		var pitch: float = atan2(aim.y, Vector2(aim.x, aim.z).length())

@@ -3,6 +3,8 @@ extends Node3D
 const Finish = preload("res://remake/grounds_finishes.gd")
 const BASE := Vector3(6,0,1)
 const ENTRY := BASE + Vector3(-2.4,0,0)
+const CHASSIS_SIZE := Vector3(3.2, 3.3, 3.4)
+const BOARD_REACH := 1.5
 const DISPATCH := Vector3(-16,0.9,-10)
 const MAGNET_HOLDER := -2147483648 # Distinct from both player and bot IDs.
 const MAX_HP := 300.0
@@ -60,7 +62,7 @@ func _ready() -> void:
 	add_child(chassis)
 	chassis.position = BASE
 	chassis.set_meta("salvage_crane",true)
-	_shape(chassis,Vector3.UP*1.65,Vector3(3.2,3.3,3.4))
+	_shape(chassis, Vector3.UP * CHASSIS_SIZE.y * 0.5, CHASSIS_SIZE)
 	for x: float in [-1.25,1.25]:
 		_mesh(chassis,Vector3(x,0.46,0),Vector3(0.85,0.92,4),Finish.FELT)
 	_mesh(chassis,Vector3.UP,Vector3(3.2,1.1,3.4),PAINT)
@@ -138,11 +140,16 @@ func visuals() -> void:
 func prompt(actor: RumbleActor) -> String:
 	if actor.actor_id == pilot:
 		return "exit"
-	if key.visible and actor.position.distance_to(key.position)<2.1:
+	if key_live and carrier == 0 and not unlocked and hp > 0.0 and actor.position.distance_to(key.position) < 2.1:
 		return "key"
-	if hp > 0 and pilot == 0 and actor.position.distance_to(ENTRY)<2.3:
-		return "board" if unlocked or carrier == actor.actor_id else "locked"
-	return ""
+	if hp <= 0.0 or pilot != 0:
+		return ""
+	# Approach any reachable side of the cab rather than a point off its left flank.
+	var offset := actor.position - BASE
+	var outside := (Vector2(absf(offset.x), absf(offset.z)) - Vector2(CHASSIS_SIZE.x, CHASSIS_SIZE.z) * 0.5).max(Vector2.ZERO)
+	if absf(offset.y) > 1.5 or outside.length() > BOARD_REACH:
+		return ""
+	return "board" if unlocked or carrier == actor.actor_id else "locked"
 
 func interact(actor: RumbleActor) -> void:
 	match prompt(actor):

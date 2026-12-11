@@ -29,7 +29,7 @@ func _ready() -> void:
 	add_child(shape)
 	_build_model()
 	pilot_camera = Camera3D.new()
-	pilot_camera.position = Vector3(0, 0.16, 0.54)
+	pilot_camera.position = Vector3(0, 0.32, 0.54)
 	pilot_camera.near = 0.025
 	pilot_camera.fov = 84.0
 	add_child(pilot_camera)

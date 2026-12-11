@@ -160,6 +160,14 @@ func run() -> void:
 		"the world straw starts at the seated mouth")
 	check(kit.pellet.global_position.is_equal_approx(kit.items[straw].to_global(Vector3.FORWARD * kit.STRAW_LENGTH)),
 		"the spitball starts at the open end of the straw")
+	var sight_start: Vector3 = view.eye.global_position
+	var sight_end: Vector3 = sight_start - view.eye.global_basis.z * kit.PELLET_SPEED * kit.PELLET_LIFETIME
+	var sight: Dictionary = kit._flight_contact(sight_start, sight_end, game.actors, true)
+	var reticle_target: Vector3 = sight.get("position", sight_end)
+	var pellet_start: Vector3 = kit.pellet.global_position
+	var pellet_end: Vector3 = pellet_start + kit.pellet_velocity.normalized() * 20.0
+	check(Geometry3D.get_closest_point_to_segment(reticle_target, pellet_start, pellet_end).distance_to(reticle_target) < 0.01,
+		"the trajectory from the offset straw meets the center reticle")
 	var impacts: int = kit.impacts
 	kit.pellet.global_position = head + Vector3.RIGHT * 0.30
 	kit.pellet_velocity = Vector3.LEFT * 24.0

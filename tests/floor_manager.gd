@@ -71,6 +71,7 @@ func _run() -> void:
 	await wait_real(0.1)
 
 	check(fm.collision_layer == 0, "the floor manager is not on a collision layer")
+	check(fm._nameplate.text == "JANITOR", "The cleanup NPC is labeled Janitor")
 	check(not game.actors.values().has(fm), "the floor manager is not an employee")
 	check(not fm.has_method("take_hit"), "the floor manager cannot be damaged")
 
