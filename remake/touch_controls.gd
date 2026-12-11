@@ -8,6 +8,27 @@ signal tapped(point: Vector2)
 
 const LABELS := {"attack":"Throw", "charged_throw":"Block", "interact":"Grab", "jump":"Jump", "slide":"Crouch", "shove":"Special", "menu":"Menu", "scoreboard":"Review", "back":"Back", "place_shield":"Place", "sprint":"Sprint"}
 const STICK_RADIUS := 1.45
+# Strokes on a 20 × 20 grid, independent of platform fonts.
+const GLYPHS := {
+	"menu": [[3,5,17,5],[3,10,17,10],[3,15,17,15]],
+	"scoreboard": [[4,16,4,10],[10,16,10,3],[16,16,16,7]],
+	"back": [[9,3,2,10,9,17],[2,10,18,10]],
+	"jump": [[3,10,10,3,17,10],[10,3,10,15],[3,18,17,18]],
+	"crouch": [[3,8,10,15,17,8],[10,2,10,15],[3,18,17,18]],
+	"down": [[3,4,10,10,17,4],[3,11,10,17,17,11]],
+	"escape": [[7,3,2,10,7,17],[13,3,18,10,13,17]],
+	"swap": [[2,6,17,6,13,2],[18,14,3,14,7,18]],
+	"drop": [[10,1,10,13],[5,8,10,13,15,8],[2,13,2,18,18,18,18,13]],
+	"release": [[3,3,17,17],[3,17,17,3]],
+	"exit": [[10,2,3,2,3,18,10,18],[7,10,19,10],[14,5,19,10,14,15]],
+	"use": [[10,2,17,2,17,18,10,18],[1,10,13,10],[8,5,13,10,8,15]],
+	"block": [[10,2,18,5,16,13,10,18,4,13,2,5,10,2]],
+	"place": [[4,2,16,2,16,12,10,15,4,12,4,2],[2,18,18,18]],
+	"secondary": [[10,1,10,7],[10,13,10,19],[1,10,7,10],[13,10,19,10]],
+	"special": [[11,1,3,12,9,12,8,19,17,8,11,8,11,1]],
+	"shove": [[3,4,9,10,3,16],[10,4,16,10,10,16]],
+	"sprint": [[3,10,10,4,17,10],[3,17,10,11,17,17]],
+}
 
 static func supported() -> bool:
 	return OS.has_feature("web") and DisplayServer.is_touchscreen_available()
@@ -20,10 +41,8 @@ var holding := false
 var elapsed := 0.0
 var hold_delay := 0.15
 var can_throw := false
-var labels := {}
+var icons := {}
 var mode := ""
-var shield := false
-var slide_label := "Crouch"
 var jump_pending := false
 
 func _ready() -> void:
@@ -77,17 +96,18 @@ func _buttons() -> Dictionary:
 	var base := size - Vector2(1.15, 1.25)*u
 	var col := Vector2.LEFT*1.5*u
 	var row := Vector2.UP*1.5*u
-	result["attack"] = base + 2*col
 	result["jump"] = base + row
-	result["interact"] = base + col + row
+	if icons.has("interact"):
+		result["interact"] = base + col + row
 	if mode == "play":
 		result["move"] = Vector2(2.1*u, size.y - 2.1*u)
-		result["charged_throw"] = base + col
 		result["slide"] = base
-		result["shove"] = base + 2*col + row
 		result["scoreboard"] = Vector2(3.1*u, 0.7*u)
-		if shield:
-			result["place_shield"] = base + 2*row
+		if icons.has("shove"):
+			result["shove"] = base + 2*col + row
+		for key in ["charged_throw", "place_shield"]:
+			if icons.has(key):
+				result[key] = base + col
 	return result
 
 func _bar(key: String) -> bool:
@@ -173,7 +193,8 @@ func _draw_stick(center: Vector2) -> void:
 	draw_circle(center, u, Color(0.04, 0.07, 0.11, 0.30), true, -1, true)
 	draw_arc(center, u, 0, TAU, 48, Color(1,1,1,0.44), 1.5, true)
 	draw_circle(center + movement*u*0.60, u*0.40, Color(0.78,0.84,0.9,0.52), true, -1, true)
-	_caption(center + Vector2.UP*u*1.2, "Sprint" if held("sprint") else "↑", 0.33, 2*u)
+	if held("sprint"):
+		_draw_icon(center + Vector2.UP*u*1.25, "sprint")
 
 func _draw() -> void:
 	var u := _unit()
@@ -186,17 +207,19 @@ func _draw() -> void:
 			var rect := _bar_rect(center, key)
 			draw_rect(rect, fill)
 			draw_rect(rect, Color(0.75,0.8,0.87,0.7), false, 1.0)
-			_caption(center, LABELS[key], 0.28, rect.size.x)
 		elif key == "move":
 			_draw_stick(center)
+			continue
 		else:
 			draw_circle(center, u*0.60, fill, true, -1, true)
 			draw_arc(center, u*0.60, 0, TAU, 32, Color(1,1,1,0.44), 1.2, true)
-			var caption: String = labels.get(key, LABELS[key]) if mode == "play" else LABELS[key]
-			_caption(center, slide_label if key == "slide" else caption, 0.29, u*1.25)
+		_draw_icon(center, icons.get(key, "crouch" if key == "slide" else key))
 
-func _caption(center: Vector2, text: String, scale_factor: float, width: float, color := Color.WHITE) -> void:
-	var font_size := maxi(9, roundi(_unit()*scale_factor))
-	while font_size > 8 and ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
-		font_size -= 1
-	draw_string(ThemeDB.fallback_font, center + Vector2(-width*0.5, font_size*0.34), text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, color)
+func _draw_icon(center: Vector2, icon: String) -> void:
+	var scale_px := _unit() * 0.037
+	var tint := Color("#ffd17a") if icon == "special" else Color(1, 1, 1, 0.88)
+	for stroke: Array in GLYPHS[icon]:
+		var points := PackedVector2Array()
+		for i in range(0, stroke.size(), 2):
+			points.append(center + Vector2(stroke[i] - 10, stroke[i+1] - 10) * scale_px)
+		draw_polyline(points, tint, maxf(1.6, scale_px*2.2), true)

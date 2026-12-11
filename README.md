@@ -113,7 +113,9 @@ Jump off the roof to fight in the grounds, then return through the **Main Entran
 
 ## Controls
 
-On mobile web, drag the left stick to move and push fully forward to sprint. Swipe the open screen to look. Tap a nearby object, employee, door, or workstation to interact. While carrying an item, tap to throw at the crosshair or hold to charge and release to throw. Use the right-side buttons to jump, crouch, swap or drop an item, and let go of an employee.
+On mobile web, drag the left stick to move and push fully forward to sprint. Swipe the open screen to look. Tap a nearby object, employee, door, or workstation to interact. While carrying an item, tap to throw at the crosshair or hold to charge and release to throw. The up and down arrows jump and crouch. Contextual icons include drop (tray), swap (opposing arrows), block (shield), and special (gold bolt).
+
+**Install on iPhone or iPad:** Open [the game](https://hostileworkenvironmentgame.com/) in Safari, choose **Share → Add to Home Screen**, enable **Open as Web App** if shown, then tap **Add**. Launch from the new icon. Online matches require a connection.
 
 Default controller labels use the Xbox/Godot convention; physical labels vary by controller.
 

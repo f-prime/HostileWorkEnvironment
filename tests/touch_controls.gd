@@ -39,7 +39,9 @@ func run() -> void:
 	var taps := []
 	pad.tapped.connect(func(point): taps.append(point))
 	var aim := pad.size * Vector2(0.7, 0.32)
-	var attack: Vector2 = pad._buttons().attack
+	var jump: Vector2 = pad._buttons().jump
+	for key in ["attack", "interact", "charged_throw", "shove", "place_shield"]:
+		check(not pad._buttons().has(key), "No permanent %s button" % key)
 	finger(3, aim, true)
 	drag(3, aim + Vector2.ONE)
 	finger(3, aim, false)
@@ -57,9 +59,9 @@ func run() -> void:
 	pad._process(0.05)
 	pad._process(0.1)
 	check(looks.size() == 1 and looks[0].y < 0, "Camera only turns while dragging")
-	finger(2, attack, true)
-	check(pad.held("attack") and pad.movement == Vector2.UP and pad.held("look"), "Action button works while moving and turning")
-	finger(2, attack, false)
+	finger(2, jump, true)
+	check(pad.held("jump") and pad.movement == Vector2.UP and pad.held("look"), "Jump works while moving and turning")
+	finger(2, jump, false)
 	finger(0, aim, false)
 	check(pad.movement == Vector2.ZERO and pad.held("look"), "Releasing Move leaves Look active")
 	drag(1, aim)
@@ -73,26 +75,21 @@ func run() -> void:
 	finger(3, aim, false)
 	check(actions == [["attack", true], ["attack", false]] and taps.size() == 1, "Charge releases exactly once")
 	actions.clear()
-	finger(2, attack, true)
-	drag(2, aim)
-	pad._process(0.1)
-	check(looks.size() == 2 and pad.held("attack") and pad.LABELS.attack == "Throw", "Dragging Throw does not aim")
-	finger(2, attack, false)
-	check(actions == [["attack", true], ["attack", false]], "Tap throws exactly once")
-	actions.clear()
-	finger(2, attack, true)
-	check(actions == [["attack", true]] and pad.held("attack"), "Holding Attack starts the normal game charge")
-	finger(2, attack, false)
-	check(actions == [["attack", true], ["attack", false]], "Release ends the same attack")
-	finger(2, attack, true)
-	finger(2, attack, false, true)
-	check(pad.movement == Vector2.ZERO and pad.fingers.is_empty() and actions.size() == 3, "Cancellation stops all input without releasing a throw")
+	finger(2, aim, true)
+	pad._process(0.16)
+	finger(2, aim, false, true)
+	check(pad.fingers.is_empty() and actions == [["attack", true]], "Cancellation stops input without releasing a throw")
+	pad.icons = {"interact":"swap", "charged_throw":"block", "shove":"special"}
 	var buttons := pad._buttons()
+	finger(1, buttons.charged_throw, true)
+	pad.icons = {}
+	finger(1, buttons.charged_throw, false)
+	check(not pad.held("charged_throw") and actions.back() == ["charged_throw", false], "Disappearing icon still releases its input")
 	finger(0, stick, true)
 	pad.set_mode("")
 	check(not pad.visible and pad.movement == Vector2.ZERO, "Leaving gameplay releases the stick")
 	pad.set_mode("play")
-	pad.shield = true
+	pad.icons = {"interact":"drop", "place_shield":"place", "shove":"special"}
 	pad.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	for viewport_size: Vector2 in [Vector2(568,320), Vector2(844,390), Vector2(390,844), Vector2(1024,768)]:
 		pad.size = viewport_size

@@ -1073,31 +1073,41 @@ func _update_touch() -> void:
 			mode = "screen" if desk_view.focused else "desk"
 		elif phase in ["running", "overtime"] and actor.health > 0:
 			mode = "play"
+	var icons := {}
+	if mode == "desk" and desk_view.kit and desk_view.kit.modes[DeskSupplies.STRAW] == DeskSupplies.IN_HAND:
+		icons.interact = "drop"
 	if mode == "play":
-		var label := "Escape" if actor.grapple_holder else ("Down" if actor.piloting else "Crouch")
+		icons.slide = "escape" if actor.grapple_holder else ("down" if actor.piloting else "crouch")
 		var carrying := not actor.weapon_kind.is_empty()
-		touch.can_throw = carrying and not is_shielding(actor) and not actor.piloting and not actor.riding
-		var interact := "Drop" if carrying else "Grab"
+		var free: bool = not actor.piloting and not actor.riding and not actor.grapple_holder and not actor.grapple_target
+		touch.can_throw = free and carrying and not is_shielding(actor)
 		if actor.grapple_target:
-			interact = "Let go"
+			icons.interact = "release"
 		elif actor.riding or actor.piloting:
-			interact = "Exit"
-		elif not roof.interaction(actor).is_empty() or segway.can_board(actor) or (crane and not crane.prompt(actor).is_empty()):
-			interact = "Use"
-		elif carrying and (is_instance_valid(hovered) or is_instance_valid(hovered_piece)):
-			interact = "Swap"
+			icons.interact = "exit"
+		elif free and (not roof.interaction(actor).is_empty() or segway.can_board(actor) or (crane and not crane.prompt(actor).is_empty())):
+			icons.interact = "use"
+		elif free and carrying:
+			icons.interact = "swap" if is_instance_valid(hovered) or is_instance_valid(hovered_piece) else "drop"
+		var carried := actor._rig.held_pickup
+		if roof.pilot == actor.actor_id:
+			icons.charged_throw = "secondary"
+		elif free and is_shielding(actor):
+			icons.place_shield = "place"
+		elif free and is_instance_valid(carried) and carried.can_block():
+			icons.charged_throw = "block"
 		var streak := _get_killstreak(actor.actor_id)
 		var special: bool = _top_killstreak(streak) > 0 or streak.hr_targets > 0 or streak.rifle_ammo > 0 or streak.plane_ready or streak.plane_active
-		var labels := {"interact": interact, "attack": "Throw" if carrying else "Punch", "shove": "Special" if special else "Shove"}
-		if actor.piloting or actor.weapon_kind in POWER_TOOLS:
-			labels.attack = "Use"
-		if touch.labels != labels:
-			touch.labels = labels
-			touch.queue_redraw()
-		if touch.slide_label != label or touch.shield != is_shielding(actor):
-			touch.slide_label = label
-			touch.shield = is_shielding(actor)
-			touch.queue_redraw()
+		if free and special:
+			icons.shove = "special"
+		elif free:
+			for target: RumbleActor in actors.values():
+				if target != actor and target.health > 0 and actor.position.distance_squared_to(target.position) < 2.1 * 2.1:
+					icons.shove = "shove"
+					break
+	if touch.icons != icons:
+		touch.icons = icons
+		touch.queue_redraw()
 	touch.set_mode(mode)
 	Input.emulate_mouse_from_touch = mode in ["", "screen"]
 
@@ -1131,7 +1141,7 @@ func _touch_tap(point: Vector2) -> void:
 	var direction := actor.camera.project_ray_normal(point)
 	if not actor.piloting and not actor.riding and not roof.interaction(actor, direction).is_empty():
 		_send_action("roof_interact", {}, direction)
-	elif actor.grapple_target or not actor.weapon_kind.is_empty():
+	elif actor.grapple_target or actor.piloting or planes.has(actor.actor_id) or not actor.weapon_kind.is_empty():
 		_touch_action("attack", true)
 		_touch_action("attack", false)
 	else:
@@ -1145,6 +1155,8 @@ func _touch_tap(point: Vector2) -> void:
 			_send_action("pickup_piece", {"id": piece.projectile_id})
 		elif _actor_for(collider):
 			_send_action("grapple", {}, direction)
+		elif _can_punch(actor):
+			_send_action("bare_attack", {}, direction)
 
 
 func _touch_action(key: String, pressed: bool) -> void:

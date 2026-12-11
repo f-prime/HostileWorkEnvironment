@@ -25,7 +25,9 @@ if [[ ! -x $target/hwe-server ]]; then
   godot --headless --path "$tmp/project" --export-release 'Linux Server' "$tmp/release/hwe-server"
   mkdir "$tmp/release/web"
   godot --headless --path "$tmp/project" --export-release Web "$tmp/release/web/index.html"
-  for ext in html js wasm pck; do test -s "$tmp/release/web/index.$ext"; done
+  for ext in html js wasm pck manifest.json service.worker.js apple-touch-icon.png; do
+    test -s "$tmp/release/web/index.$ext"
+  done
   chmod -R a+rX "$tmp/release/web"
   chmod 755 "$tmp/release" "$tmp/release/hwe-server"
   mv -T "$tmp/release" "$target"
