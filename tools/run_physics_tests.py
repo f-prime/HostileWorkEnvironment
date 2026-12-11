@@ -31,6 +31,7 @@ SUITES = {
     "held_block_scale": ("held_block_scale.gd", rb"HELD BLOCK SCALE: PASS \(\d+ checks, 0 failures\)"),
     "private_session": ("private_session.gd", rb"PRIVATE SESSION: PASS \(0 failures\)"),
     "atrium_surfaces": ("atrium_surfaces.gd", rb"ATRIUM SURFACES: PASS \(0 failures\)"),
+    "atrium_spacing": ("atrium_spacing.gd", rb"ATRIUM SPACING: PASS \(0 failures\)"),
     "atrium_throws": ("atrium_throws.gd", rb"ATRIUM THROWS: PASS \(0 failures\)"),
     "roof": ("roof_access.gd", rb"ROOF ACCESS: 0 failures"),
     "junkyard": ("junkyard.gd", rb"DORIS'S JUNK YARD: PASS"),
