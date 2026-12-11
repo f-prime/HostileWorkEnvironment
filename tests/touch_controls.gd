@@ -1,6 +1,8 @@
 extends SceneTree
 
 const Controls = preload("res://remake/touch_controls.gd")
+const Game = preload("res://remake/rumble_game.gd")
+const Catalog = preload("res://remake/weapon_catalog.gd")
 var pad := Controls.new()
 var actions := []
 var looks := []
@@ -34,31 +36,42 @@ func run() -> void:
 	pad.action.connect(func(key, pressed): actions.append([key, pressed]))
 	pad.look.connect(func(delta): looks.append(delta))
 	var stick: Vector2 = pad._buttons().move
-	var aim := pad._look_stick()
+	var taps := []
+	pad.tapped.connect(func(point): taps.append(point))
+	var aim := pad.size * Vector2(0.7, 0.32)
 	var attack: Vector2 = pad._buttons().attack
-	var blank := pad.size * Vector2(0.5, 0.1)
-	finger(3, blank, true)
-	drag(3, aim)
-	drag(3, stick)
-	check(pad.fingers.is_empty() and pad.movement == Vector2.ZERO and pad.turning == Vector2.ZERO, "Swiping from blank space cannot take either stick")
-	finger(3, stick, false)
+	finger(3, aim, true)
+	drag(3, aim + Vector2.ONE)
+	finger(3, aim, false)
+	check(taps == [aim], "Small finger jitter still taps the world at the actual screen position")
 	finger(0, stick, true)
-	drag(0, aim)
-	pad._process(0.1)
-	check(pad.movement == Vector2.UP and looks.is_empty(), "Holding Move walks forward even if the finger drifts")
+	check(pad.movement == Vector2.ZERO, "Stick has a dead zone")
+	drag(0, stick + Vector2.RIGHT*pad._unit())
+	check(pad.movement.x > 0 and pad.movement.x < 1 and not pad.held("sprint"), "Partial stick strafes")
+	drag(0, stick + Vector2.DOWN*pad._unit()*2)
+	check(pad.movement == Vector2.DOWN and not pad.held("sprint"), "Backward never sprints")
+	drag(0, stick + Vector2.UP*pad._unit()*2)
+	check(pad.held("sprint"), "Fully forward sprints")
 	finger(1, aim, true)
 	drag(1, aim + Vector2.UP*pad._unit()*0.5)
 	pad._process(0.05)
 	pad._process(0.1)
-	check(looks.size() == 2 and looks[0].y < 0 and looks[1].is_equal_approx(looks[0]*2), "Held Look stick turns continuously at a frame-independent rate")
+	check(looks.size() == 1 and looks[0].y < 0, "Camera only turns while dragging")
 	finger(2, attack, true)
-	check(pad.held("attack") and pad.movement == Vector2.UP and pad.turning.y < 0, "Action button works while moving and turning")
+	check(pad.held("attack") and pad.movement == Vector2.UP and pad.held("look"), "Action button works while moving and turning")
 	finger(2, attack, false)
 	finger(0, aim, false)
-	check(pad.movement == Vector2.ZERO and pad.turning.y < 0, "Releasing Move leaves Look active")
+	check(pad.movement == Vector2.ZERO and pad.held("look"), "Releasing Move leaves Look active")
+	drag(1, aim)
 	finger(1, aim, false)
-	pad._process(0.1)
-	check(looks.size() == 2 and pad.turning == Vector2.ZERO, "Releasing Look stops camera immediately")
+	check(looks.size() == 2 and taps.size() == 1, "Returning to swipe origin does not tap")
+	actions.clear()
+	pad.can_throw = true
+	finger(3, aim, true)
+	pad._process(0.16)
+	check(pad.held("attack"), "World hold starts charge")
+	finger(3, aim, false)
+	check(actions == [["attack", true], ["attack", false]] and taps.size() == 1, "Charge releases exactly once")
 	actions.clear()
 	finger(2, attack, true)
 	drag(2, aim)
@@ -86,14 +99,12 @@ func run() -> void:
 		buttons = pad._buttons()
 		var bounds := Rect2(Vector2.ZERO, pad.size)
 		var targets := {}
-		check(pad._look_stick().x > pad.size.x*0.84, "Camera stick sits under the right thumb")
 		for key: String in buttons:
 			var center: Vector2 = buttons[key]
-			var radius := Vector2.ONE * pad._unit()*(1.0 if key == "move" else 0.62)
+			var radius := Vector2.ONE * pad._unit()*(pad.STICK_RADIUS if key == "move" else 0.7)
 			targets[key] = pad._bar_rect(center, key) if pad._bar(key) else Rect2(center-radius, radius*2)
-			check(targets[key].end.x < pad.size.x*0.5, "%s stays entirely on the left at %s" % [key, viewport_size])
-		var stick_radius := Vector2.ONE * pad._unit()
-		targets["look"] = Rect2(pad._look_stick()-stick_radius, stick_radius*2)
+			if not pad._bar(key):
+				check((center.x < pad.size.x*0.5) == (key == "move"), "Movement left, actions right")
 		for key: String in targets:
 			check(bounds.encloses(targets[key]), "%s fits %s" % [key, viewport_size])
 			for other: String in targets:
@@ -106,4 +117,38 @@ func run() -> void:
 					check(a.get_center().distance_to(b.get_center()) >= (a.size.x+b.size.x)*0.5, "%s and %s have distinct hits" % [key, other])
 				else:
 					check(not targets[key].intersects(targets[other]), "%s and %s have distinct hits" % [key, other])
+	await gameplay()
 	quit(1 if failed else 0)
+
+func gameplay() -> void:
+	var game: Game = load("res://remake/Rumble.tscn").instantiate()
+	root.add_child(game)
+	current_scene = game
+	while not game.arena.navigation_ready:
+		await physics_frame
+	game.phase = "running"
+	game.private_session = true
+	game.menu.is_open = false
+	game.touch = pad
+	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pad.tapped.connect(game._touch_tap)
+	pad.action.connect(game._touch_action)
+	pad.interrupted.connect(game._cancel_touch)
+	pad.can_throw = false
+	var actor := game._spawn_actor(1, "Touch", false)
+	actor.set_pose(Vector3(0, 50, 0), 0, 0)
+	var at := actor.interaction_eye() + Vector3(0.75, -0.3, -1.6)
+	var prop := game._new_pickup("monitor", Catalog.component_ids("monitor"), Transform3D(Basis.IDENTITY, at))
+	var point := actor.camera.unproject_position(prop.interaction_point())
+	finger(0, point, true)
+	finger(0, point, false)
+	check(actor.weapon_kind == "monitor", "Tap picks up an off-center object without crosshair hover")
+	pad.can_throw = true
+	var center := pad.size * 0.5
+	finger(0, center, true)
+	pad._process(0.16)
+	check(game.local_charge >= 0, "World hold starts gameplay charge after one hold window")
+	finger(0, center, false)
+	check(game.local_charge < 0 and not game.projectiles.is_empty(), "Releasing a world hold throws the item")
+	game.queue_free()
+	await process_frame

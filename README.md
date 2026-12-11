@@ -113,6 +113,8 @@ Jump off the roof to fight in the grounds, then return through the **Main Entran
 
 ## Controls
 
+On mobile web, drag the left stick to move and push fully forward to sprint. Swipe the open screen to look. Tap a nearby object, employee, door, or workstation to interact. While carrying an item, tap to throw at the crosshair or hold to charge and release to throw. Use the right-side buttons to jump, crouch, swap or drop an item, and let go of an employee.
+
 Default controller labels use the Xbox/Godot convention; physical labels vary by controller.
 
 | Action | Keyboard / Mouse | Controller |

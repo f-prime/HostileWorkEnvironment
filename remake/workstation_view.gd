@@ -178,6 +178,19 @@ func screen_pixel(mouse: Vector2) -> Vector2:
 	return (Vector2(hit.x / 0.50, -hit.y / 0.35) + Vector2(0.5, 0.5)) * Vector2(ui.crt.size)
 
 
+func tap(point: Vector2) -> void:
+	if not is_instance_valid(actor) or focused or menu.is_open:
+		return
+	if kit and kit.modes.has(DeskSupplies.IN_HAND):
+		prop_action.emit("desk_toss", -1)
+	elif screen.is_visible_in_tree() and Rect2(Vector2.ZERO, Vector2(ui.crt.size)).has_point(screen_pixel(point)):
+		set_focus(true)
+	elif kit:
+		var index := kit.target(eye.global_position, eye.project_ray_normal(point))
+		if index >= 0:
+			prop_action.emit("desk_grab", index)
+
+
 func _input(event: InputEvent) -> void:
 	if not is_instance_valid(actor) or menu.is_open:
 		return

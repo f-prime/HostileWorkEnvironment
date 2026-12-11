@@ -296,11 +296,13 @@ func _ready() -> void:
 			layer.layer = 80
 			add_child(layer)
 			touch = TouchControls.new()
+			touch.hold_delay = THROW_HOLD_DELAY
 			layer.add_child(touch)
 			desk_view.touch = touch
 			menu.touch_pointer = true
 			touch.action.connect(_touch_action)
 			touch.look.connect(_touch_look)
+			touch.tapped.connect(_touch_tap)
 			touch.interrupted.connect(_cancel_touch)
 		desk_view.prop_action.connect(func(action: String, index: int) -> void:
 			_send_action(action, {"index": index, "round": round_number, "desk_y": desk_view.yaw, "desk_p": desk_view.pitch,
@@ -1073,6 +1075,25 @@ func _update_touch() -> void:
 			mode = "play"
 	if mode == "play":
 		var label := "Escape" if actor.grapple_holder else ("Down" if actor.piloting else "Crouch")
+		var carrying := not actor.weapon_kind.is_empty()
+		touch.can_throw = carrying and not is_shielding(actor) and not actor.piloting and not actor.riding
+		var interact := "Drop" if carrying else "Grab"
+		if actor.grapple_target:
+			interact = "Let go"
+		elif actor.riding or actor.piloting:
+			interact = "Exit"
+		elif not roof.interaction(actor).is_empty() or segway.can_board(actor) or (crane and not crane.prompt(actor).is_empty()):
+			interact = "Use"
+		elif carrying and (is_instance_valid(hovered) or is_instance_valid(hovered_piece)):
+			interact = "Swap"
+		var streak := _get_killstreak(actor.actor_id)
+		var special: bool = _top_killstreak(streak) > 0 or streak.hr_targets > 0 or streak.rifle_ammo > 0 or streak.plane_ready or streak.plane_active
+		var labels := {"interact": interact, "attack": "Throw" if carrying else "Punch", "shove": "Special" if special else "Shove"}
+		if actor.piloting or actor.weapon_kind in POWER_TOOLS:
+			labels.attack = "Use"
+		if touch.labels != labels:
+			touch.labels = labels
+			touch.queue_redraw()
 		if touch.slide_label != label or touch.shield != is_shielding(actor):
 			touch.slide_label = label
 			touch.shield = is_shielding(actor)
@@ -1098,6 +1119,34 @@ func _touch_look(offset: Vector2) -> void:
 		_unhandled_input(motion)
 
 
+func _touch_tap(point: Vector2) -> void:
+	if menu.is_open:
+		return
+	if phase == "setup":
+		desk_view.tap(point)
+		return
+	var actor: RumbleActor = actors.get(multiplayer.get_unique_id())
+	if not actor or not _input_active():
+		return
+	var direction := actor.camera.project_ray_normal(point)
+	if not actor.piloting and not actor.riding and not roof.interaction(actor, direction).is_empty():
+		_send_action("roof_interact", {}, direction)
+	elif actor.grapple_target or not actor.weapon_kind.is_empty():
+		_touch_action("attack", true)
+		_touch_action("attack", false)
+	else:
+		var hit := _aim_query(actor, PICKUP_REACH, direction, Shot.FLIGHT_LAYER | Shot.DEBRIS_LAYER)
+		var collider: Object = hit.get("collider")
+		var prop := _pickup_for(collider)
+		var piece := collider as RumbleProjectile
+		if prop and prop.available and not prop.holder_id:
+			_send_action("pickup", {"id": prop.pickup_id, "book": _shelved_book(prop, hit)}, direction)
+		elif _recoverable(piece):
+			_send_action("pickup_piece", {"id": piece.projectile_id})
+		elif _actor_for(collider):
+			_send_action("grapple", {}, direction)
+
+
 func _touch_action(key: String, pressed: bool) -> void:
 	if menu.is_open:
 		return
@@ -1113,6 +1162,10 @@ func _touch_action(key: String, pressed: bool) -> void:
 			desk_view._input(event)
 		else:
 			_unhandled_input(event)
+			if key == "attack" and pressed and touch.holding and local_hold_start >= 0.0:
+				# The gesture already waited through the normal hold window.
+				local_hold_start -= touch.elapsed
+				_tick_throw_hold()
 
 
 func _menu_changed(open: bool) -> void:
@@ -1159,6 +1212,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact") and not event.is_echo():
 		local_charge = -1.0
 		local_hold_start = -1.0
+		if actor and actor.grapple_target:
+			return # Releasing Interact ends the grapple, including a tap-started one.
 		if actor and crane and not actor.riding and not crane.prompt(actor).is_empty():
 			_send_action("crane_interact")
 		elif actor and (actor.riding or segway.can_board(actor)):
@@ -1358,11 +1413,11 @@ func _finish_preview(id: int) -> void:
 		preview[0].queue_free()
 
 
-func _send_action(action: String, payload: Dictionary = {}) -> void:
+func _send_action(action: String, payload: Dictionary = {}, direction := Vector3.ZERO) -> void:
 	if phase == "lobby":
 		return
-	payload["yaw"] = local_yaw
-	payload["pitch"] = local_pitch
+	payload["yaw"] = local_yaw if direction.is_zero_approx() else atan2(-direction.x, -direction.z)
+	payload["pitch"] = local_pitch if direction.is_zero_approx() else asin(clampf(direction.y, -1.0, 1.0))
 	if action == "roof_fire":
 		payload.merge(roof.rendered_sight())
 	if multiplayer.is_server():

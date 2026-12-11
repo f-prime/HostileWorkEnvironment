@@ -700,6 +700,9 @@ func _refresh_bindings() -> void:
 	_hud_controls.text = "%s GRAB / DROP     %s KILLSTREAK / SHOVE     %s REVIEW" % [grab, shove, review]
 	_board_controls.text = "%s / BACK TO WORK" % review
 	_weapon_hint.text = THROW_HINT % [_attack_binding, _secondary_binding]
+	if touch_hints:
+		_lobby_controls.text = "LEFT STICK move     PUSH FORWARD sprint     SWIPE look"
+		_hud_controls.text = "TAP grab or throw     HOLD charge     RELEASE throw"
 
 
 func _bar(parent: Node, maximum: float) -> ProgressBar:

@@ -191,11 +191,12 @@ func _seat_position() -> Vector3:
 	return flight_at + _attitude() * SEAT
 
 
-func interaction(actor: RumbleActor) -> String:
+func interaction(actor: RumbleActor, aim := Vector3.ZERO) -> String:
 	if actor.actor_id == pilot:
 		return "exit"
 	var eye := actor.position + Vector3.UP * 1.48
-	var aim := actor.get_aim_direction()
+	if aim.is_zero_approx():
+		aim = actor.get_aim_direction()
 	if door_index >= 0:
 		var pose: Transform3D = arena.roof_door_sites[door_index].pose
 		if (eye - pose.origin).dot(pose.basis.z) > 0.0 and _facing(eye, aim, pose.origin):

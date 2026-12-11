@@ -4,22 +4,23 @@ extends Control
 signal action(name: String, pressed: bool)
 signal look(delta: Vector2)
 signal interrupted
+signal tapped(point: Vector2)
 
-const LABELS := {"attack":"Throw", "charged_throw":"Block", "interact":"Grab", "jump":"Jump", "slide":"Crouch", "shove":"Special", "menu":"Start", "scoreboard":"Select", "back":"Back", "place_shield":"Place", "sprint":"Sprint"}
-const FACE := {"sprint":"△", "slide":"○", "jump":"×", "interact":"□"}
-const FACE_COLORS := {"sprint":Color("#80e6b5"), "slide":Color("#ffa190"), "jump":Color("#96c5ff"), "interact":Color("#ffafd9")}
-const SHOULDERS := {"attack":"R2", "charged_throw":"L2", "shove":"R1", "place_shield":"L1"}
-# Full deflection in virtual mouse pixels/second, using the game's look sensitivity.
-const LOOK_SPEED := 1000.0
+const LABELS := {"attack":"Throw", "charged_throw":"Block", "interact":"Grab", "jump":"Jump", "slide":"Crouch", "shove":"Special", "menu":"Menu", "scoreboard":"Review", "back":"Back", "place_shield":"Place", "sprint":"Sprint"}
+const STICK_RADIUS := 1.45
 
 static func supported() -> bool:
 	return OS.has_feature("web") and DisplayServer.is_touchscreen_available()
 
 var fingers := {}
-var movement: Vector2:
-	get:
-		return Vector2.UP if held("move") else Vector2.ZERO
-var turning := Vector2.ZERO
+var movement := Vector2.ZERO
+var last_point := Vector2.ZERO
+var swiping := false
+var holding := false
+var elapsed := 0.0
+var hold_delay := 0.15
+var can_throw := false
+var labels := {}
 var mode := ""
 var shield := false
 var slide_label := "Crouch"
@@ -42,24 +43,30 @@ func set_mode(next: String) -> void:
 func clear() -> void:
 	var was_active := not fingers.is_empty()
 	fingers.clear()
-	turning = Vector2.ZERO
+	movement = Vector2.ZERO
+	holding = false
 	jump_pending = false
 	if was_active:
 		interrupted.emit()
 	queue_redraw()
 
 func held(key: String) -> bool:
+	if key == "sprint":
+		return movement.y <= -0.92
+	if key == "attack" and holding:
+		return true
 	return fingers.values().has(key)
 
 func _unit() -> float:
-	return minf(size.x / 15.0, size.y / 10.0)
-
-func _look_stick() -> Vector2:
-	return size - Vector2(1.6, 1.4)*_unit()
+	return minf(size.x / 11.0, size.y / 9.0)
 
 func _process(delta: float) -> void:
-	if not turning.is_zero_approx():
-		look.emit(turning * LOOK_SPEED * delta)
+	if held("look") and not swiping and not holding and can_throw and mode == "play" and not held("attack"):
+		elapsed += delta
+		if elapsed >= hold_delay:
+			holding = true
+			action.emit("attack", true)
+			queue_redraw()
 
 func _buttons() -> Dictionary:
 	var u := _unit()
@@ -67,21 +74,20 @@ func _buttons() -> Dictionary:
 	if mode == "screen":
 		result["back"] = Vector2(0.95*u, size.y - 0.75*u)
 		return result
-	var base := Vector2(1.4*u, size.y - 1.4*u)
-	var col := Vector2.RIGHT*1.5*u
+	var base := size - Vector2(1.15, 1.25)*u
+	var col := Vector2.LEFT*1.5*u
 	var row := Vector2.UP*1.5*u
-	result["attack"] = base + 1.4*col
-	result["jump"] = base + 2.4*col
-	result["interact"] = base + 3.4*col
+	result["attack"] = base + 2*col
+	result["jump"] = base + row
+	result["interact"] = base + col + row
 	if mode == "play":
-		result["move"] = base
-		result["sprint"] = base + 1.25*row
-		result["charged_throw"] = result.attack + row
-		result["slide"] = result.jump + row
-		result["shove"] = result.interact + row
+		result["move"] = Vector2(2.1*u, size.y - 2.1*u)
+		result["charged_throw"] = base + col
+		result["slide"] = base
+		result["shove"] = base + 2*col + row
 		result["scoreboard"] = Vector2(3.1*u, 0.7*u)
 		if shield:
-			result["place_shield"] = result.charged_throw + row
+			result["place_shield"] = base + 2*row
 	return result
 
 func _bar(key: String) -> bool:
@@ -92,7 +98,7 @@ func _bar_rect(center: Vector2, key: String) -> Rect2:
 	return Rect2(center - half, half * 2)
 
 func _hits(key: String, point: Vector2, center: Vector2) -> bool:
-	return _bar_rect(center, key).has_point(point) if _bar(key) else point.distance_to(center) <= _unit()*(1.0 if key == "move" else 0.62)
+	return _bar_rect(center, key).has_point(point) if _bar(key) else point.distance_to(center) <= _unit()*(STICK_RADIUS if key == "move" else 0.7)
 
 func _input(event: InputEvent) -> void:
 	if not visible:
@@ -114,13 +120,16 @@ func _input(event: InputEvent) -> void:
 		if key == "":
 			if mode == "screen":
 				return # Let Godot emulate ordinary clicks on the workstation.
-			if point.distance_to(_look_stick()) <= _unit():
-				key = "look"
+			key = "look"
 		if key != "" and not held(key):
 			fingers[event.index] = key
 			if key == "look":
-				turning = _axis(point, _look_stick())
-			elif key != "move":
+				last_point = point
+				swiping = false
+				elapsed = 0.0
+			elif key == "move":
+				movement = _axis(point, buttons.move)
+			else:
 				if key == "jump" and mode == "play":
 					jump_pending = true
 				action.emit(key, true)
@@ -128,7 +137,12 @@ func _input(event: InputEvent) -> void:
 		var key: String = fingers[event.index]
 		if event is InputEventScreenDrag:
 			if key == "look":
-				turning = _axis(point, _look_stick())
+				if swiping or point.distance_to(last_point) > _unit()*0.14:
+					swiping = true
+					look.emit(point - last_point)
+					last_point = point
+			elif key == "move":
+				movement = _axis(point, _buttons().move)
 		else:
 			if event.canceled:
 				clear()
@@ -136,8 +150,14 @@ func _input(event: InputEvent) -> void:
 				return
 			fingers.erase(event.index)
 			if key == "look":
-				turning = Vector2.ZERO
-			elif key != "move":
+				if holding:
+					holding = false
+					action.emit("attack", false)
+				elif not swiping and not held("attack") and point.distance_to(last_point) <= _unit()*0.14:
+					tapped.emit(event.position)
+			elif key == "move":
+				movement = Vector2.ZERO
+			else:
 				action.emit(key, false)
 	elif mode == "screen":
 		return
@@ -145,20 +165,18 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _axis(point: Vector2, center: Vector2) -> Vector2:
-	var value := ((point - center) / _unit()).limit_length()
+	var value := ((point - center) / (_unit()*STICK_RADIUS)).limit_length()
 	return Vector2.ZERO if value.length() < 0.12 else value
 
-func _draw_stick(center: Vector2, axis: Vector2, caption: String) -> void:
-	var u := _unit()
+func _draw_stick(center: Vector2) -> void:
+	var u := _unit()*STICK_RADIUS
 	draw_circle(center, u, Color(0.04, 0.07, 0.11, 0.30), true, -1, true)
 	draw_arc(center, u, 0, TAU, 48, Color(1,1,1,0.44), 1.5, true)
-	draw_circle(center + axis*u*0.60, u*0.40, Color(0.78,0.84,0.9,0.52), true, -1, true)
-	draw_string(ThemeDB.fallback_font, center + Vector2(-u, 0.72*u), caption, HORIZONTAL_ALIGNMENT_CENTER, 2*u, maxi(12,int(u*0.23)), Color.WHITE)
+	draw_circle(center + movement*u*0.60, u*0.40, Color(0.78,0.84,0.9,0.52), true, -1, true)
+	_caption(center + Vector2.UP*u*1.2, "Sprint" if held("sprint") else "↑", 0.33, 2*u)
 
 func _draw() -> void:
 	var u := _unit()
-	if mode in ["play", "desk"]:
-		_draw_stick(_look_stick(), turning, "Look")
 	var buttons := _buttons()
 	for key: String in buttons:
 		var center: Vector2 = buttons[key]
@@ -170,19 +188,15 @@ func _draw() -> void:
 			draw_rect(rect, Color(0.75,0.8,0.87,0.7), false, 1.0)
 			_caption(center, LABELS[key], 0.28, rect.size.x)
 		elif key == "move":
-			draw_circle(center, u, fill, true, -1, true)
-			draw_arc(center, u, 0, TAU, 48, Color(1,1,1,0.44), 1.5, true)
-			_caption(center - Vector2.DOWN*0.18*u, "↑", 0.65, 2*u)
-			_caption(center + Vector2.DOWN*0.4*u, "Move", 0.32, 2*u)
+			_draw_stick(center)
 		else:
 			draw_circle(center, u*0.60, fill, true, -1, true)
 			draw_arc(center, u*0.60, 0, TAU, 32, Color(1,1,1,0.44), 1.2, true)
-			if key in FACE:
-				_caption(center - Vector2.DOWN*0.12*u, FACE[key], 0.53, u*1.2, FACE_COLORS[key])
-			else:
-				_caption(center - Vector2.DOWN*0.12*u, SHOULDERS[key], 0.37, u*1.2)
-			_caption(center + Vector2.DOWN*0.30*u, slide_label if key == "slide" else LABELS[key], 0.24, u*1.2)
+			var caption: String = labels.get(key, LABELS[key]) if mode == "play" else LABELS[key]
+			_caption(center, slide_label if key == "slide" else caption, 0.29, u*1.25)
 
 func _caption(center: Vector2, text: String, scale_factor: float, width: float, color := Color.WHITE) -> void:
 	var font_size := maxi(9, roundi(_unit()*scale_factor))
+	while font_size > 8 and ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
+		font_size -= 1
 	draw_string(ThemeDB.fallback_font, center + Vector2(-width*0.5, font_size*0.34), text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, color)
